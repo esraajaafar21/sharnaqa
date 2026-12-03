@@ -14,7 +14,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../common/guards/guards.roles.js';
 import { CurrentUser } from '../common/decoraters/user.decorater.js';
 
-@Controller('api/shipping')
+@Controller('shipping')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class ShippingController {
   constructor(

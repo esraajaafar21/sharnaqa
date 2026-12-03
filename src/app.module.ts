@@ -14,6 +14,8 @@ import { SubscriptionsModule } from './subscriptions/subscriptions.module.js';
 import { BoxesModule } from './boxes/boxes.module.js';
 import { ExchangesModule } from './exchanges/exchanges.module.js';
 import { ShippingModule } from './shipping/shipping.module.js';
+import { PaymentsModule } from './payments/payments.module.js';
+import { WalletModule } from './wallet/wallet.module.js';
 
 @Module({
   imports: [
@@ -45,6 +47,8 @@ import { ShippingModule } from './shipping/shipping.module.js';
     BoxesModule,
     ExchangesModule,
     ShippingModule,
+    PaymentsModule,
+    WalletModule,
   ],
 
   providers: [

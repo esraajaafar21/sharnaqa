@@ -88,8 +88,13 @@ enum ReferenceType {
   PURCHASE
   RENTAL
   TRADE_IN
+  WALLET_TOP_UP
 }
-
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+}
 enum PickupRequestStatus {
   PENDING
   SCHEDULED
@@ -336,18 +341,20 @@ model Rental {
 }
 
 model Payment {
-  id      Int           @id @default(autoincrement())
-  userId  Int
-  amount  Decimal       @db.Decimal(10, 2)
-  type    String
-  refType ReferenceType
-  refId   Int
-  paidAt  DateTime      @default(now())
+  id             Int           @id @default(autoincrement())
+  userId         Int
+  amount         Decimal       @db.Decimal(10, 2)
+  type           String
+  status         PaymentStatus @default(PAID)
+  refType        ReferenceType
+  refId          Int?
+  idempotencyKey String?       @unique
+  paidAt         DateTime?     @default(now())
+  createdAt      DateTime      @default(now())
 
-  // Relations
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
 
-  @@index([userId])
+  @@index([userId, status])
   @@index([refType, refId])
 }
 

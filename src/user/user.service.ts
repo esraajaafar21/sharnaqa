@@ -161,38 +161,19 @@ await this.cacheManager.del(
     };
   }
 
- // GET CURRENT WALLET BALANCE
-async getWalletBalance(userId: number) {
-  const cacheKey = `user-wallet-${userId}`;
-
-  const cachedBalance =
-    await this.cacheManager.get(cacheKey);
-
-  if (cachedBalance) {
-    return cachedBalance;
-  }
-
-  const user =
-    await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        walletBalance: true,
-      },
-    });
+ async getWalletBalance(userId: number) {
+  const user = await this.prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      walletBalance: true,
+    },
+  });
 
   if (!user) {
     throw new NotFoundException('User not found');
   }
 
-  const result = {
+  return {
     walletBalance: user.walletBalance,
   };
-
-  await this.cacheManager.set(
-    cacheKey,
-    result,
-    10_000,
-  );
-
-  return result;
 }}
