@@ -89,12 +89,15 @@ enum ReferenceType {
   RENTAL
   TRADE_IN
   WALLET_TOP_UP
+  CHECKOUT
 }
+
 enum PaymentStatus {
   PENDING
   PAID
   FAILED
 }
+
 enum PickupRequestStatus {
   PENDING
   SCHEDULED
@@ -102,20 +105,26 @@ enum PickupRequestStatus {
   CANCELLED
 }
 
+enum CartItemType {
+  PURCHASE
+  RENTAL
+  SUBSCRIPTION
+}
+
 // ==================== MODELS ====================
 
 model User {
-  id            Int      @id @default(autoincrement())
-  name          String
-  email         String   @unique
-  password      String
-  phone         String   @unique
-  address       String?
-  walletBalance Decimal  @default(0.00)
-  role          Role     @default(PARENT)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-
+  id                 Int                 @id @default(autoincrement())
+  name               String
+  email              String              @unique
+  password           String
+  phone              String              @unique
+  address            String?
+  walletBalance      Decimal             @default(0.00)
+  role               Role                @default(PARENT)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  cart               Cart?
   // Relations
   children           Child[]
   subscriptions      Subscription[]
@@ -125,6 +134,7 @@ model User {
   payments           Payment[]
   walletTransactions WalletTransaction[]
   sessions           Session[]
+  checkouts          Checkout[]
 }
 
 model Session {
@@ -154,19 +164,20 @@ model Child {
 
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   subscriptions Subscription[]
+  cartItems     CartItem[]
 
   @@index([userId])
 }
 
 model SubscriptionPlan {
-  id           Int      @id @default(autoincrement())
-  name         String   @unique
-  monthlyPrice Decimal  @db.Decimal(10, 2)
-  itemsCount   Int
-  isActive     Boolean  @default(true) // <- add this
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
+  id            Int            @id @default(autoincrement())
+  name          String         @unique
+  monthlyPrice  Decimal        @db.Decimal(10, 2)
+  itemsCount    Int
+  isActive      Boolean        @default(true) // <- add this
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  cartItems     CartItem[]
   subscriptions Subscription[]
 }
 
@@ -187,6 +198,8 @@ model Subscription {
   plan          SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
   clothingBoxes ClothingBox[]
   sizeExchanges SizeExchange[]
+  checkoutId    Int?
+  checkout      Checkout?        @relation(fields: [checkoutId], references: [id], onDelete: Restrict)
 
   @@index([userId, status])
   @@index([childId])
@@ -267,13 +280,26 @@ model ClothingItem {
   updatedAt       DateTime       @updatedAt
 
   // Relations
-  sourceTradeIn   TradeIn?         @relation(fields: [sourceTradeInId], references: [id], onDelete: SetNull)
+  sourceTradeIn   TradeIn?            @relation(fields: [sourceTradeInId], references: [id], onDelete: SetNull)
   boxItems        BoxItem[]
   cleaningRecords CleaningRecord[]
   purchases       Purchase[]
   rentals         Rental[]
+  cartItems       CartItem[]
+  images          ClothingItemImage[]
 
   @@index([status, category, size])
+}
+
+model ClothingItemImage {
+  id             Int      @id @default(autoincrement())
+  clothingItemId Int
+  imageUrl       String
+  createdAt      DateTime @default(now())
+
+  clothingItem ClothingItem @relation(fields: [clothingItemId], references: [id], onDelete: Cascade)
+
+  @@index([clothingItemId])
 }
 
 model CleaningRecord {
@@ -301,8 +327,19 @@ model TradeIn {
   // Relations
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   clothingItems ClothingItem[]
+  images        TradeInImage[]
 
   @@index([userId, status])
+}
+model TradeInImage {
+  id        Int      @id @default(autoincrement())
+  tradeInId Int
+  imageUrl  String
+  createdAt DateTime @default(now())
+
+  tradeIn TradeIn @relation(fields: [tradeInId], references: [id], onDelete: Cascade)
+
+  @@index([tradeInId])
 }
 
 model Purchase {
@@ -317,6 +354,8 @@ model Purchase {
   // Relations
   user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
   clothingItem ClothingItem @relation(fields: [clothingItemId], references: [id], onDelete: Restrict)
+  checkoutId   Int?
+  checkout     Checkout?    @relation(fields: [checkoutId], references: [id], onDelete: Restrict)
 
   @@index([userId, status])
 }
@@ -335,6 +374,8 @@ model Rental {
   // Relations
   user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
   clothingItem ClothingItem @relation(fields: [clothingItemId], references: [id], onDelete: Restrict)
+  checkoutId   Int?
+  checkout     Checkout?    @relation(fields: [checkoutId], references: [id], onDelete: Restrict)
 
   @@index([userId, status])
   @@index([clothingItemId, startDate, endDate])
@@ -352,7 +393,9 @@ model Payment {
   paidAt         DateTime?     @default(now())
   createdAt      DateTime      @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  checkoutId Int?      @unique
+  checkout   Checkout? @relation(fields: [checkoutId], references: [id], onDelete: Restrict)
 
   @@index([userId, status])
   @@index([refType, refId])
@@ -368,8 +411,57 @@ model WalletTransaction {
   transactedAt DateTime              @default(now())
 
   // Relations
-  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  checkoutId Int?      @unique
+  checkout   Checkout? @relation(fields: [checkoutId], references: [id], onDelete: Restrict)
 
   @@index([userId])
   @@index([refType, refId])
+}
+
+model Cart {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items CartItem[]
+}
+
+model CartItem {
+  id             Int          @id @default(autoincrement())
+  cartId         Int
+  type           CartItemType
+  clothingItemId Int?
+  planId         Int?
+  childId        Int?
+  startDate      DateTime?    @db.Date
+  endDate        DateTime?    @db.Date
+  quantity       Int          @default(1)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  cart         Cart              @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  clothingItem ClothingItem?     @relation(fields: [clothingItemId], references: [id], onDelete: Restrict)
+  plan         SubscriptionPlan? @relation(fields: [planId], references: [id], onDelete: Restrict)
+  child        Child?            @relation(fields: [childId], references: [id], onDelete: Restrict)
+
+  @@index([cartId])
+}
+
+model Checkout {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  total     Decimal  @db.Decimal(10, 2)
+  createdAt DateTime @default(now())
+
+  user              User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  purchases         Purchase[]
+  rentals           Rental[]
+  subscriptions     Subscription[]
+  payment           Payment?
+  walletTransaction WalletTransaction?
+
+  @@index([userId, createdAt])
 }

@@ -29,6 +29,7 @@ export class AuthController {
   }
 
   @Post('login')
+  
 @HttpCode(HttpStatus.OK)
 @Throttle({ default: { limit: 5, ttl: 60000 } })
 login(@Body() dto: LoginDto) {

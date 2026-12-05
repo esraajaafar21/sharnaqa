@@ -1,11 +1,13 @@
-import { IsString, IsInt, IsNumber } from 'class-validator';
+
+import {
+  IsNotEmpty,
+  IsString,
+  MaxLength,
+} from 'class-validator';
+
 export class CreateTradeInDto {
-  @IsInt() 
-  userId: number;
   @IsString()
+  @IsNotEmpty()
+  @MaxLength(1000)
   description: string;
-  @IsNumber() 
-  creditValue: number;
-  @IsString()
-  status: string;
 }

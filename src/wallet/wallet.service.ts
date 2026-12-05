@@ -24,9 +24,10 @@ export class WalletService {
     const [data, total] = await this.prisma.$transaction([
       this.prisma.walletTransaction.findMany({
         where,
-        orderBy: {
-          transactedAt: 'desc',
-        },
+       orderBy: [
+  { transactedAt: 'desc' },
+  { id: 'desc' },
+],
         skip: (page - 1) * limit,
         take: limit,
         select: {

@@ -1,12 +1,26 @@
-import { IsString, IsInt, IsNumber, IsDate } from 'class-validator';
-import { Type } from 'class-transformer';
+
+import {
+  IsDateString,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsPositive,
+  IsString,
+} from 'class-validator';
+import { CleaningStatus } from '../../../generated/prisma/client.js';
+
 export class CreateCleaningRecordDto {
-  @IsInt() 
+  @IsInt()
+  @IsPositive()
   clothingItemId: number;
+
   @IsString()
+  @IsNotEmpty()
   method: string;
-  @IsDate()
-  cleanedAt: Date;
-  @IsString()
-  status: string;
+
+  @IsDateString()
+  cleanedAt: string;
+
+  @IsEnum(CleaningStatus)
+  status: CleaningStatus;
 }

@@ -1,3 +1,4 @@
+
 import {
   BadRequestException,
   ConflictException,
@@ -16,9 +17,10 @@ import {
   PaymentStatus,
   ReferenceType,
   WalletTransactionType,
-} from '../generated/prisma/client.js';
-import { CreateMockTopUpDto } from './dto/create-mock-top-up.dto..js';
+} from '../generated/prisma/enums.js';
 
+import { Prisma } from '../generated/prisma/client.js';
+import { CreateMockTopUpDto } from './dto/create-mock-top-up.dto..js';
 
 @Injectable()
 export class PaymentsService {
@@ -37,7 +39,6 @@ export class PaymentsService {
     }
   }
 
-  // CREATE MOCK TOP-UP
   async createMockTopUp(
     userId: number,
     dto: CreateMockTopUpDto,
@@ -51,34 +52,72 @@ export class PaymentsService {
     });
 
     if (existingPayment) {
-      if (
-        existingPayment.userId !== userId ||
-        Number(existingPayment.amount) !== dto.amount ||
-        existingPayment.type !== 'WALLET_TOP_UP'
-      ) {
-        throw new ConflictException(
-          'Idempotency key already used',
-        );
-      }
-
-      return existingPayment;
+      return this.validateExistingPayment(
+        existingPayment,
+        userId,
+        dto.amount,
+      );
     }
 
-    return this.prisma.payment.create({
-      data: {
-        userId,
-        amount: dto.amount,
-        type: 'WALLET_TOP_UP',
-        status: PaymentStatus.PENDING,
-        refType: ReferenceType.WALLET_TOP_UP,
-        refId: null,
-        idempotencyKey: dto.idempotencyKey,
-        paidAt: null,
-      },
-    });
+    try {
+      return await this.prisma.payment.create({
+        data: {
+          userId,
+          amount: dto.amount,
+          type: 'WALLET_TOP_UP',
+          status: PaymentStatus.PENDING,
+          refType: ReferenceType.WALLET_TOP_UP,
+          refId: null,
+          idempotencyKey: dto.idempotencyKey,
+          paidAt: null,
+        },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        const payment = await this.prisma.payment.findUnique({
+          where: {
+            idempotencyKey: dto.idempotencyKey,
+          },
+        });
+
+        if (payment) {
+          return this.validateExistingPayment(
+            payment,
+            userId,
+            dto.amount,
+          );
+        }
+      }
+
+      throw error;
+    }
   }
 
-  // CONFIRM MOCK TOP-UP
+  private validateExistingPayment(
+    payment: {
+      userId: number;
+      amount: Prisma.Decimal;
+      type: string;
+    },
+    userId: number,
+    amount: number,
+  ) {
+    if (
+      payment.userId !== userId ||
+      !payment.amount.equals(amount) ||
+      payment.type !== 'WALLET_TOP_UP'
+    ) {
+      throw new ConflictException(
+        'Idempotency key already used',
+      );
+    }
+
+    return payment;
+  }
+
   async confirmMockTopUp(
     userId: number,
     paymentId: number,
@@ -96,9 +135,7 @@ export class PaymentsService {
         });
 
         if (!payment) {
-          throw new NotFoundException(
-            'Payment not found',
-          );
+          throw new NotFoundException('Payment not found');
         }
 
         if (payment.status === PaymentStatus.PAID) {
@@ -115,7 +152,6 @@ export class PaymentsService {
           );
         }
 
-        // Claim the pending payment only once.
         const claimed = await tx.payment.updateMany({
           where: {
             id: paymentId,
@@ -130,18 +166,6 @@ export class PaymentsService {
         });
 
         if (claimed.count !== 1) {
-          const latestPayment = await tx.payment.findUnique({
-            where: { id: paymentId },
-          });
-
-          if (latestPayment?.status === PaymentStatus.PAID) {
-            return {
-              payment: latestPayment,
-              alreadyConfirmed: true,
-              walletBalance: undefined,
-            };
-          }
-
           throw new ConflictException(
             'Payment has already been processed',
           );
@@ -169,9 +193,10 @@ export class PaymentsService {
           },
         });
 
-        const updatedPayment = await tx.payment.findUniqueOrThrow({
-          where: { id: paymentId },
-        });
+        const updatedPayment =
+          await tx.payment.findUniqueOrThrow({
+            where: { id: paymentId },
+          });
 
         return {
           payment: updatedPayment,
@@ -181,7 +206,6 @@ export class PaymentsService {
       },
     );
 
-    // Invalidate cached profile after a successful balance change.
     if (!result.alreadyConfirmed) {
       await this.cacheManager.del(`user-profile-${userId}`);
       await this.cacheManager.del(`user-wallet-${userId}`);

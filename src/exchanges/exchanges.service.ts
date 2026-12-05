@@ -1,3 +1,4 @@
+
 import {
   BadRequestException,
   Injectable,
@@ -7,15 +8,19 @@ import {
 import { PrismaService } from '../prisma/prismaService.js';
 import { CreateExchangeDto } from './dto/create-exchange.dto.js';
 
+import {
+  SubscriptionStatus,
+  BoxStatus,
+  SizeExchangeStatus,
+} from '../generated/prisma/enums.js';
+
 @Injectable()
 export class ExchangesService {
   constructor(
     private readonly prisma: PrismaService,
   ) {}
 
-  // Create a new size exchange request
   async create(userId: number, dto: CreateExchangeDto) {
-    // Check subscription ownership
     const subscription =
       await this.prisma.subscription.findFirst({
         where: {
@@ -34,13 +39,12 @@ export class ExchangesService {
       );
     }
 
-    if (subscription.status !== 'ACTIVE') {
+    if (subscription.status !== SubscriptionStatus.ACTIVE) {
       throw new BadRequestException(
         'Subscription is not active',
       );
     }
 
-    // Check old box belongs to the subscription
     const oldBox =
       await this.prisma.clothingBox.findFirst({
         where: {
@@ -54,24 +58,20 @@ export class ExchangesService {
       });
 
     if (!oldBox) {
-      throw new NotFoundException(
-        'Box not found',
-      );
+      throw new NotFoundException('Box not found');
     }
 
-    // The box must be delivered before requesting a size exchange
-    if (oldBox.status !== 'DELIVERED') {
+    if (oldBox.status !== BoxStatus.DELIVERED) {
       throw new BadRequestException(
         'Only delivered boxes can be exchanged',
       );
     }
 
-    // Prevent multiple pending exchanges for the same box
     const existingExchange =
       await this.prisma.sizeExchange.findFirst({
         where: {
           oldBoxId: dto.oldBoxId,
-          status: 'PENDING',
+          status: SizeExchangeStatus.PENDING,
         },
         select: {
           id: true,
@@ -89,11 +89,11 @@ export class ExchangesService {
         subscriptionId: dto.subscriptionId,
         oldBoxId: dto.oldBoxId,
         reason: dto.reason,
+        status: SizeExchangeStatus.PENDING,
       },
     });
   }
 
-  // Get all exchange requests belonging to the parent
   async findAll(userId: number) {
     return this.prisma.sizeExchange.findMany({
       where: {
@@ -109,7 +109,6 @@ export class ExchangesService {
     });
   }
 
-  // Get a specific exchange request
   async findOne(userId: number, exchangeId: number) {
     const exchange =
       await this.prisma.sizeExchange.findFirst({
@@ -146,7 +145,6 @@ export class ExchangesService {
     return exchange;
   }
 
-  // Cancel an exchange request before processing
   async cancel(userId: number, exchangeId: number) {
     const exchange =
       await this.prisma.sizeExchange.findFirst({
@@ -170,7 +168,7 @@ export class ExchangesService {
       );
     }
 
-    if (exchange.status !== 'PENDING') {
+    if (exchange.status !== SizeExchangeStatus.PENDING) {
       throw new BadRequestException(
         'Only pending exchange requests can be cancelled',
       );
@@ -181,7 +179,7 @@ export class ExchangesService {
         id: exchangeId,
       },
       data: {
-        status: 'REJECTED',
+        status: SizeExchangeStatus.REJECTED,
       },
     });
   }

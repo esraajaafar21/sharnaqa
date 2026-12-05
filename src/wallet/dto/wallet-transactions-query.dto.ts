@@ -6,7 +6,7 @@ import {
   Min,
 } from 'class-validator';
 import { Type } from 'class-transformer';
-import { WalletTransactionType } from '../../generated/prisma/client.js';
+import { WalletTransactionType } from '../../generated/prisma/enums.js';
 
 export class WalletTransactionsQueryDto {
   @IsOptional()

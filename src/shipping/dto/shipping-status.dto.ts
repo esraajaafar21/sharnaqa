@@ -1,4 +1,5 @@
-import { BoxStatus } from '../../generated/prisma/client.js';
+
+import type { BoxStatus } from '../../generated/prisma/enums.js';
 
 export class ShippingStatusDto {
   boxId: number;

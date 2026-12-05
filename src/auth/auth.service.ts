@@ -45,14 +45,17 @@ export class AuthService {
   }
 
   private async generateAccessToken(
-    userId: number,
-    sessionId: number,
-  ): Promise<string> {
-    return this.jwtService.signAsync({
-      sub: userId,
-      sid: sessionId,
-    });
-  }
+  userId: number,
+  sessionId: number,
+): Promise<string> {
+  const token = await this.jwtService.signAsync({
+    sub: userId,
+    sid: sessionId,
+  });
+
+
+  return token;
+}
 
   private isUniqueConstraintError(
     error: unknown,
@@ -173,21 +176,29 @@ export class AuthService {
     const rawIdentifier =dto.identifier.trim();
 
     const identifier =rawIdentifier.toLowerCase();
+const user = await this.prisma.user.findFirst({
+  where: {
+    OR: [
+      { email: identifier },
+      { phone: rawIdentifier },
+    ],
+  },
+});
 
-    const user =await this.prisma.user.findFirst({
-        where: {
-          OR: [{email: identifier,},
-            {phone: rawIdentifier,},],
-        },
-      });
 
-    if (
-      !user ||!(await bcrypt.compare(dto.password,user.password,))
-    ) {
-      throw new UnauthorizedException(
-        'Invalid credentials',
-      );
-    }
+if (!user) {
+  throw new UnauthorizedException('Invalid credentials');
+}
+
+const passwordMatches = await bcrypt.compare(
+  dto.password,
+  user.password,
+);
+
+
+if (!passwordMatches) {
+  throw new UnauthorizedException('Invalid credentials');
+}
 
     const refreshToken =this.generateRefreshToken();
 

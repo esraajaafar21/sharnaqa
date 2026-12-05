@@ -1,5 +1,9 @@
 
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+
+import { join } from 'node:path';
+
 import { AppModule, ObserveInstrument } from './app.module.js';
 
 import { ResponseInterceptor } from './common/interceptors/response.interceptor.js';
@@ -7,11 +11,21 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { ValidationPipe } from '@nestjs/common';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, {
-    instrument: ObserveInstrument,
-  });
+  const app = await NestFactory.create<NestExpressApplication>(
+    AppModule,
+    {
+      instrument: ObserveInstrument,
+    },
+  );
 
   app.setGlobalPrefix('api');
+
+  app.useStaticAssets(
+    join(process.cwd(), 'uploads'),
+    {
+      prefix: '/uploads/',
+    },
+  );
 
   app.enableCors({
     origin: [

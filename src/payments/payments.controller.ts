@@ -1,3 +1,4 @@
+
 import {
   Body,
   Controller,
@@ -27,7 +28,6 @@ export class PaymentsController {
     private readonly paymentsService: PaymentsService,
   ) {}
 
-  // POST /api/payments/mock/top-up
   @Post('mock/top-up')
   createMockTopUp(
     @Req() request: AuthenticatedRequest,
@@ -39,7 +39,6 @@ export class PaymentsController {
     );
   }
 
-  // POST /api/payments/:id/mock-confirm
   @Post(':id/mock-confirm')
   confirmMockTopUp(
     @Req() request: AuthenticatedRequest,

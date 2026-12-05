@@ -1,4 +1,11 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+
 import { CreatePlanDto, UpdatePlanDto } from './dto/plan.dto.js';
 import { Cache, CACHE_MANAGER } from '@nestjs/cache-manager';
 import { PrismaService } from '../../prisma/prismaService.js';
@@ -15,7 +22,7 @@ export class CatalogService {
     @Inject(CACHE_MANAGER) private readonly cache: Cache,
   ) {}
 
-  // ---- plans (read often, change rarely -> cached, invalidated on change) ----
+  // Get active plans
   async listPlans() {
     const cached = await this.cache.get<object[]>(PLANS_KEY);
     if (cached) return cached;
@@ -24,45 +31,87 @@ export class CatalogService {
       where: { isActive: true },
       orderBy: { monthlyPrice: 'asc' },
     });
+
     await this.cache.set(PLANS_KEY, plans, 60_000);
+
     return plans;
   }
 
+  // Create plan
   async createPlan(dto: CreatePlanDto) {
-    const plan = await this.prisma.subscriptionPlan.create({ data: dto });
-    await this.cache.del(PLANS_KEY);
-    return plan;
+    try {
+      const plan = await this.prisma.subscriptionPlan.create({
+        data: dto,
+      });
+
+      await this.cache.del(PLANS_KEY);
+
+      return plan;
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException('Plan name already exists');
+      }
+
+      throw error;
+    }
   }
 
+  // Update plan
   async updatePlan(id: number, dto: UpdatePlanDto) {
     await this.getPlan(id);
-    const plan = await this.prisma.subscriptionPlan.update({
-      where: { id },
-      data: dto,
-    });
-    await this.cache.del(PLANS_KEY);
-    return plan;
+
+    try {
+      const plan = await this.prisma.subscriptionPlan.update({
+        where: { id },
+        data: dto,
+      });
+
+      await this.cache.del(PLANS_KEY);
+
+      return plan;
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException('Plan name already exists');
+      }
+
+      throw error;
+    }
   }
 
-  // Plans are referenced by subscriptions, so "delete" = deactivate.
+  // Deactivate plan instead of deleting it
   async deactivatePlan(id: number) {
     await this.getPlan(id);
+
     await this.prisma.subscriptionPlan.update({
       where: { id },
       data: { isActive: false },
     });
+
     await this.cache.del(PLANS_KEY);
+
     return { message: 'Plan deactivated' };
   }
 
-  // ---- public browsing: only items that are ready to ship ----
+  // Browse available clothing items
   async browseItems(query: BrowseItemsDto) {
     const { page = 1, limit = 10, category, size, search } = query;
+
     const where: Prisma.ClothingItemWhereInput = {
       status: ClothingStatus.AVAILABLE,
       ...(category && { category }),
       ...(size && { size }),
-      ...(search && { name: { contains: search, mode: 'insensitive' } }),
+      ...(search && {
+        name: {
+          contains: search,
+          mode: 'insensitive',
+        },
+      }),
     };
 
     const [data, total] = await this.prisma.$transaction([
@@ -81,17 +130,25 @@ export class CatalogService {
           rentPrice: true,
         },
       }),
+
       this.prisma.clothingItem.count({ where }),
     ]);
 
-    return { data, meta: paginationMeta(total, page, limit) };
+    return {
+      data,
+      meta: paginationMeta(total, page, limit),
+    };
   }
 
   private async getPlan(id: number) {
     const plan = await this.prisma.subscriptionPlan.findUnique({
       where: { id },
     });
-    if (!plan) throw new NotFoundException('Plan not found');
+
+    if (!plan) {
+      throw new NotFoundException('Plan not found');
+    }
+
     return plan;
   }
 }
