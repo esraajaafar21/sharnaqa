@@ -14,7 +14,6 @@ import { JwtAuthGuard } from './jwt-auth.guard.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
-import { AuthenticatedUser } from './jwt.strategy.js';
 import { CurrentUser } from '../common/decoraters/user.decorater.js';
 
 @Controller('auth')

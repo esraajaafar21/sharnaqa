@@ -26,6 +26,7 @@ import { WalletModule } from './wallet/wallet.module.js';
 import { CartModule } from './cart/cart.module.js';
 import { PurchaseModule } from './purchase/purchase.module.js';
 import { CheckoutModule } from './checkout/checkout.module.js';
+import { AdminModule } from './admin/admin.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -73,6 +74,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     CartModule,
     PurchaseModule,
     CheckoutModule,
+    AdminModule,
   ],
 
   providers: [
