@@ -32,9 +32,9 @@ export class PaymentsService {
   ) {}
 
   private checkMockEnvironment() {
-    if (process.env.NODE_ENV === 'production') {
+    if (process.env.ENABLE_MOCK_PAYMENTS !== 'true') {
       throw new ForbiddenException(
-        'Mock payments are disabled in production',
+        'Mock payments are disabled',
       );
     }
   }
