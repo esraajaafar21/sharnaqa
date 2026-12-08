@@ -1,6 +1,8 @@
-
 import {
+  Body,
   Controller,
+  Param,
+  ParseIntPipe,
   Post,
   Req,
   UseGuards,
@@ -8,6 +10,7 @@ import {
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { CheckoutService } from './checkout.service.js';
+import { CheckoutDto } from './dto/checkout.dto.js';
 
 @Controller('checkout')
 @UseGuards(JwtAuthGuard)
@@ -17,7 +20,24 @@ export class CheckoutController {
   ) {}
 
   @Post()
-  checkout(@Req() req: any) {
-    return this.checkoutService.checkout(req.user);
+  checkout(
+    @Body() dto: CheckoutDto,
+    @Req() req: any,
+  ) {
+    return this.checkoutService.checkout(
+      req.user,
+      dto,
+    );
+  }
+
+  @Post(':checkoutId/confirm')
+  confirmCheckout(
+    @Param('checkoutId', ParseIntPipe) checkoutId: number,
+    @Req() req: any,
+  ) {
+    return this.checkoutService.confirmCheckout(
+      req.user,
+      checkoutId,
+    );
   }
 }

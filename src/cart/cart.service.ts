@@ -71,260 +71,267 @@ export class CartService {
   ) {
     const cart = await this.getOrCreateCart(userId);
 
-    if (
-      dto.type === CartItemType.PURCHASE ||
-      dto.type === CartItemType.RENTAL
-    ) {
-      if (!dto.clothingItemId) {
-        throw new BadRequestException(
-          'Clothing item ID is required',
-        );
-      }
+    await this.prisma.$transaction(async (tx) => {
+      if (
+        dto.type === CartItemType.PURCHASE ||
+        dto.type === CartItemType.RENTAL
+      ) {
+        if (!dto.clothingItemId) {
+          throw new BadRequestException(
+            'Clothing item ID is required',
+          );
+        }
 
-      const clothingItem =
-        await this.prisma.clothingItem.findUnique({
+        const clothingItem =
+          await tx.clothingItem.findUnique({
+            where: {
+              id: dto.clothingItemId,
+            },
+          });
+
+        if (!clothingItem) {
+          throw new NotFoundException(
+            'Clothing item not found',
+          );
+        }
+
+        if (
+          clothingItem.status !== ClothingStatus.AVAILABLE
+        ) {
+          throw new BadRequestException(
+            'This clothing item is not available',
+          );
+        }
+
+        // Purchase.
+        if (dto.type === CartItemType.PURCHASE) {
+          const existingItem =
+            await tx.cartItem.findFirst({
+              where: {
+                cartId: cart.id,
+                clothingItemId: dto.clothingItemId,
+                type: CartItemType.PURCHASE,
+              },
+            });
+
+          if (existingItem) {
+            throw new BadRequestException(
+              'This item is already in your cart',
+            );
+          }
+
+          const existingRental =
+            await tx.cartItem.findFirst({
+              where: {
+                cartId: cart.id,
+                clothingItemId: dto.clothingItemId,
+                type: CartItemType.RENTAL,
+              },
+            });
+
+          if (existingRental) {
+            throw new BadRequestException(
+              'This item is already added for rental',
+            );
+          }
+
+          await tx.cartItem.create({
+            data: {
+              cartId: cart.id,
+              type: CartItemType.PURCHASE,
+              clothingItemId: dto.clothingItemId,
+            },
+          });
+        }
+
+        // Rental.
+        if (dto.type === CartItemType.RENTAL) {
+          if (!dto.startDate || !dto.endDate) {
+            throw new BadRequestException(
+              'Rental start date and end date are required',
+            );
+          }
+
+          const startDate = this.toDay(dto.startDate);
+          const endDate = this.toDay(dto.endDate);
+
+          if (
+            Number.isNaN(startDate.getTime()) ||
+            Number.isNaN(endDate.getTime())
+          ) {
+            throw new BadRequestException(
+              'Invalid rental dates',
+            );
+          }
+
+          if (startDate < this.today()) {
+            throw new BadRequestException(
+              'Rental start date cannot be in the past',
+            );
+          }
+
+          if (endDate < startDate) {
+            throw new BadRequestException(
+              'Rental end date must be after or equal to start date',
+            );
+          }
+
+          const rentalDays = this.getRentalDays(
+            startDate,
+            endDate,
+          );
+
+          if (rentalDays > MAX_RENTAL_DAYS) {
+            throw new BadRequestException(
+              `Rental period cannot exceed ${MAX_RENTAL_DAYS} days`,
+            );
+          }
+
+          const existingPurchase =
+            await tx.cartItem.findFirst({
+              where: {
+                cartId: cart.id,
+                clothingItemId: dto.clothingItemId,
+                type: CartItemType.PURCHASE,
+              },
+            });
+
+          if (existingPurchase) {
+            throw new BadRequestException(
+              'This item is already added for purchase',
+            );
+          }
+
+          const existingRental =
+            await tx.rental.findFirst({
+              where: {
+                clothingItemId: dto.clothingItemId,
+                status: {
+                  in: [
+                    RentalStatus.PENDING,
+                    RentalStatus.ACTIVE,
+                  ],
+                },
+                startDate: {
+                  lte: endDate,
+                },
+                endDate: {
+                  gte: startDate,
+                },
+              },
+            });
+
+          if (existingRental) {
+            throw new BadRequestException(
+              'This item is already rented or reserved during these dates',
+            );
+          }
+
+          const existingCartRental =
+            await tx.cartItem.findFirst({
+              where: {
+                cartId: cart.id,
+                type: CartItemType.RENTAL,
+                clothingItemId: dto.clothingItemId,
+                startDate: {
+                  lte: endDate,
+                },
+                endDate: {
+                  gte: startDate,
+                },
+              },
+            });
+
+          if (existingCartRental) {
+            throw new BadRequestException(
+              'This item already has a rental period in your cart',
+            );
+          }
+
+          await tx.cartItem.create({
+            data: {
+              cartId: cart.id,
+              type: CartItemType.RENTAL,
+              clothingItemId: dto.clothingItemId,
+              startDate,
+              endDate,
+            },
+          });
+        }
+      } else if (
+        dto.type === CartItemType.SUBSCRIPTION
+      ) {
+        if (!dto.planId || !dto.childId) {
+          throw new BadRequestException(
+            'Plan ID and child ID are required',
+          );
+        }
+
+        const child = await tx.child.findFirst({
           where: {
-            id: dto.clothingItemId,
+            id: dto.childId,
+            userId,
           },
         });
 
-      if (!clothingItem) {
-        throw new NotFoundException(
-          'Clothing item not found',
-        );
-      }
+        if (!child) {
+          throw new NotFoundException(
+            'Child not found or does not belong to you',
+          );
+        }
 
-      if (
-        clothingItem.status !== ClothingStatus.AVAILABLE
-      ) {
-        throw new BadRequestException(
-          'This clothing item is not available',
-        );
-      }
+        const plan =
+          await tx.subscriptionPlan.findUnique({
+            where: {
+              id: dto.planId,
+            },
+          });
 
-      // Purchase.
-      if (dto.type === CartItemType.PURCHASE) {
+        if (!plan || !plan.isActive) {
+          throw new NotFoundException(
+            'Subscription plan not found or inactive',
+          );
+        }
+
         const existingItem =
-          await this.prisma.cartItem.findFirst({
+          await tx.cartItem.findFirst({
             where: {
               cartId: cart.id,
-              clothingItemId: dto.clothingItemId,
-              type: CartItemType.PURCHASE,
+              type: CartItemType.SUBSCRIPTION,
+              planId: dto.planId,
+              childId: dto.childId,
             },
           });
 
         if (existingItem) {
           throw new BadRequestException(
-            'This item is already in your cart',
+            'This subscription plan is already in your cart for this child',
           );
         }
 
-        // Prevent purchasing an item already added for rental.
-        const existingRental =
-          await this.prisma.cartItem.findFirst({
-            where: {
-              cartId: cart.id,
-              clothingItemId: dto.clothingItemId,
-              type: CartItemType.RENTAL,
-            },
-          });
-
-        if (existingRental) {
-          throw new BadRequestException(
-            'This item is already added for rental',
-          );
-        }
-
-        await this.prisma.cartItem.create({
+        await tx.cartItem.create({
           data: {
-            cartId: cart.id,
-            type: CartItemType.PURCHASE,
-            clothingItemId: dto.clothingItemId,
-          },
-        });
-      }
-
-      // Rental.
-      if (dto.type === CartItemType.RENTAL) {
-        if (!dto.startDate || !dto.endDate) {
-          throw new BadRequestException(
-            'Rental start date and end date are required',
-          );
-        }
-
-        const startDate = this.toDay(dto.startDate);
-        const endDate = this.toDay(dto.endDate);
-
-        if (
-          Number.isNaN(startDate.getTime()) ||
-          Number.isNaN(endDate.getTime())
-        ) {
-          throw new BadRequestException(
-            'Invalid rental dates',
-          );
-        }
-
-        if (startDate < this.today()) {
-          throw new BadRequestException(
-            'Rental start date cannot be in the past',
-          );
-        }
-
-        if (endDate < startDate) {
-          throw new BadRequestException(
-            'Rental end date must be after or equal to start date',
-          );
-        }
-
-        const rentalDays = this.getRentalDays(
-          startDate,
-          endDate,
-        );
-
-        if (rentalDays > MAX_RENTAL_DAYS) {
-          throw new BadRequestException(
-            `Rental period cannot exceed ${MAX_RENTAL_DAYS} days`,
-          );
-        }
-
-        // Prevent renting an item already added for purchase.
-        const existingPurchase =
-          await this.prisma.cartItem.findFirst({
-            where: {
-              cartId: cart.id,
-              clothingItemId: dto.clothingItemId,
-              type: CartItemType.PURCHASE,
-            },
-          });
-
-        if (existingPurchase) {
-          throw new BadRequestException(
-            'This item is already added for purchase',
-          );
-        }
-
-        // Check existing database rentals.
-        const existingRental =
-          await this.prisma.rental.findFirst({
-            where: {
-              clothingItemId: dto.clothingItemId,
-              status: {
-                in: [
-                  RentalStatus.PENDING,
-                  RentalStatus.ACTIVE,
-                ],
-              },
-              startDate: {
-                lte: endDate,
-              },
-              endDate: {
-                gte: startDate,
-              },
-            },
-          });
-
-        if (existingRental) {
-          throw new BadRequestException(
-            'This item is already rented or reserved during these dates',
-          );
-        }
-
-        // Check overlapping rental dates in the same cart.
-        const existingCartRental =
-          await this.prisma.cartItem.findFirst({
-            where: {
-              cartId: cart.id,
-              type: CartItemType.RENTAL,
-              clothingItemId: dto.clothingItemId,
-              startDate: {
-                lte: endDate,
-              },
-              endDate: {
-                gte: startDate,
-              },
-            },
-          });
-
-        if (existingCartRental) {
-          throw new BadRequestException(
-            'This item already has a rental period in your cart',
-          );
-        }
-
-        await this.prisma.cartItem.create({
-          data: {
-            cartId: cart.id,
-            type: CartItemType.RENTAL,
-            clothingItemId: dto.clothingItemId,
-            startDate,
-            endDate,
-          },
-        });
-      }
-    } else if (
-      dto.type === CartItemType.SUBSCRIPTION
-    ) {
-      if (!dto.planId || !dto.childId) {
-        throw new BadRequestException(
-          'Plan ID and child ID are required',
-        );
-      }
-
-      const child = await this.prisma.child.findFirst({
-        where: {
-          id: dto.childId,
-          userId,
-        },
-      });
-
-      if (!child) {
-        throw new NotFoundException(
-          'Child not found or does not belong to you',
-        );
-      }
-
-      const plan =
-        await this.prisma.subscriptionPlan.findUnique({
-          where: {
-            id: dto.planId,
-          },
-        });
-
-      if (!plan || !plan.isActive) {
-        throw new NotFoundException(
-          'Subscription plan not found or inactive',
-        );
-      }
-
-      const existingItem =
-        await this.prisma.cartItem.findFirst({
-          where: {
             cartId: cart.id,
             type: CartItemType.SUBSCRIPTION,
             planId: dto.planId,
             childId: dto.childId,
           },
         });
-
-      if (existingItem) {
+      } else {
         throw new BadRequestException(
-          'This subscription plan is already in your cart for this child',
+          'Invalid cart item type',
         );
       }
 
-      await this.prisma.cartItem.create({
+      await tx.cart.update({
+        where: {
+          id: cart.id,
+        },
         data: {
-          cartId: cart.id,
-          type: CartItemType.SUBSCRIPTION,
-          planId: dto.planId,
-          childId: dto.childId,
+          lastActivityAt: new Date(),
         },
       });
-    } else {
-      throw new BadRequestException(
-        'Invalid cart item type',
-      );
-    }
+    });
 
     return this.getCart(userId);
   }
@@ -436,19 +443,29 @@ export class CartService {
       );
     }
 
-    const result =
-      await this.prisma.cartItem.deleteMany({
+    await this.prisma.$transaction(async (tx) => {
+      const result = await tx.cartItem.deleteMany({
         where: {
           id: itemId,
           cartId: cart.id,
         },
       });
 
-    if (result.count === 0) {
-      throw new NotFoundException(
-        'Cart item not found',
-      );
-    }
+      if (result.count === 0) {
+        throw new NotFoundException(
+          'Cart item not found',
+        );
+      }
+
+      await tx.cart.update({
+        where: {
+          id: cart.id,
+        },
+        data: {
+          lastActivityAt: new Date(),
+        },
+      });
+    });
 
     return this.getCart(userId);
   }

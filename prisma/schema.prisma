@@ -20,12 +20,12 @@ enum Role {
 }
 
 enum SubscriptionStatus {
+  PENDING
   ACTIVE
   PAUSED
   CANCELLED
   EXPIRED
 }
-
 enum BoxStatus {
   PREPARING
   SHIPPED
@@ -110,7 +110,48 @@ enum CartItemType {
   RENTAL
   SUBSCRIPTION
 }
+enum CheckoutStatus {
+  PENDING
+  PAID
+  EXPIRED
+  CANCELLED
+}
 
+enum InventoryHoldStatus {
+  ACTIVE
+  CONSUMED
+  EXPIRED
+  RELEASED
+}enum ShipmentStatus {
+  PENDING
+  SHIPPED
+  DELIVERED
+}enum ChildClothingSize {
+  SIZE_0_3M
+  SIZE_3_6M
+  SIZE_6_9M
+  SIZE_9_12M
+  SIZE_12_18M
+  SIZE_18_24M
+  SIZE_2Y
+  SIZE_3Y
+  SIZE_4Y
+  SIZE_5Y
+  SIZE_6Y
+  SIZE_7Y
+  SIZE_8Y
+  SIZE_10Y
+  SIZE_12Y
+  SIZE_14Y
+  SIZE_16Y
+}
+
+enum ClothingCondition {
+  NEW
+  LIKE_NEW
+  GOOD
+  FAIR
+}
 // ==================== MODELS ====================
 
 model User {
@@ -174,6 +215,7 @@ model SubscriptionPlan {
   name          String         @unique
   monthlyPrice  Decimal        @db.Decimal(10, 2)
   itemsCount    Int
+  durationMonths Int
   isActive      Boolean        @default(true) // <- add this
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
@@ -186,9 +228,10 @@ model Subscription {
   userId    Int
   childId   Int
   planId    Int
-  status    SubscriptionStatus @default(ACTIVE)
+  status    SubscriptionStatus @default(PENDING)
   startDate DateTime           @db.Date
   endDate   DateTime           @db.Date
+  pausedAt  DateTime?
   createdAt DateTime           @default(now())
   updatedAt DateTime           @updatedAt
 
@@ -200,17 +243,18 @@ model Subscription {
   sizeExchanges SizeExchange[]
   checkoutId    Int?
   checkout      Checkout?        @relation(fields: [checkoutId], references: [id], onDelete: Restrict)
-
+monthlyPayments SubscriptionMonthlyPayment[]
   @@index([userId, status])
   @@index([childId])
 }
 
 model PickupRequest {
-  id        Int                 @id @default(autoincrement())
-  boxId     Int
-  status    PickupRequestStatus @default(PENDING)
-  createdAt DateTime            @default(now())
-  updatedAt DateTime            @updatedAt
+  id          Int                 @id @default(autoincrement())
+  boxId       Int
+  status      PickupRequestStatus @default(PENDING)
+  scheduledAt DateTime?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
 
   box ClothingBox @relation(fields: [boxId], references: [id], onDelete: Cascade)
 
@@ -220,20 +264,24 @@ model PickupRequest {
 model ClothingBox {
   id             Int       @id @default(autoincrement())
   subscriptionId Int
+  cycleNumber    Int
   shippedAt      DateTime?
+  deliveredAt    DateTime?
   returnedAt     DateTime?
+  returnDueAt    DateTime?
   status         BoxStatus @default(PREPARING)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  // Relations
   pickupRequests   PickupRequest[]
   subscription     Subscription    @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
   boxItems         BoxItem[]
   exchangedFromBox SizeExchange[]  @relation("OldBox")
   exchangedToBox   SizeExchange[]  @relation("NewBox")
 
+  @@unique([subscriptionId, cycleNumber])
   @@index([subscriptionId, status])
+  @@index([status, returnDueAt])
 }
 
 model BoxItem {
@@ -287,7 +335,7 @@ model ClothingItem {
   rentals         Rental[]
   cartItems       CartItem[]
   images          ClothingItemImage[]
-
+inventoryHolds InventoryHold[] 
   @@index([status, category, size])
 }
 
@@ -316,15 +364,16 @@ model CleaningRecord {
 }
 
 model TradeIn {
-  id          Int           @id @default(autoincrement())
+  id          Int                @id @default(autoincrement())
   userId      Int
   description String
-  creditValue Decimal       @default(0.00) @db.Decimal(10, 2)
-  status      TradeInStatus @default(PENDING)
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  size        ChildClothingSize?
+  condition   ClothingCondition?
+  creditValue Decimal            @default(0.00) @db.Decimal(10, 2)
+  status      TradeInStatus      @default(PENDING)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
 
-  // Relations
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   clothingItems ClothingItem[]
   images        TradeInImage[]
@@ -386,11 +435,11 @@ model Payment {
   userId         Int
   amount         Decimal       @db.Decimal(10, 2)
   type           String
-  status         PaymentStatus @default(PAID)
   refType        ReferenceType
   refId          Int?
   idempotencyKey String?       @unique
-  paidAt         DateTime?     @default(now())
+status PaymentStatus @default(PENDING)
+paidAt DateTime?
   createdAt      DateTime      @default(now())
 
   user       User      @relation(fields: [userId], references: [id], onDelete: Restrict)
@@ -414,7 +463,9 @@ model WalletTransaction {
   user       User      @relation(fields: [userId], references: [id], onDelete: Restrict)
   checkoutId Int?      @unique
   checkout   Checkout? @relation(fields: [checkoutId], references: [id], onDelete: Restrict)
+subscriptionMonthlyPaymentId Int? @unique
 
+subscriptionPayment SubscriptionMonthlyPayment? @relation(fields: [subscriptionMonthlyPaymentId],references: [id],onDelete: Restrict)
   @@index([userId])
   @@index([refType, refId])
 }
@@ -427,6 +478,7 @@ model Cart {
 
   user  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   items CartItem[]
+  lastActivityAt DateTime @default(now())
 }
 
 model CartItem {
@@ -451,10 +503,24 @@ model CartItem {
 }
 
 model Checkout {
-  id        Int      @id @default(autoincrement())
+  id        Int            @id @default(autoincrement())
   userId    Int
-  total     Decimal  @db.Decimal(10, 2)
-  createdAt DateTime @default(now())
+  total     Decimal        @db.Decimal(10, 2)
+  status    CheckoutStatus @default(PENDING)
+  expiresAt DateTime
+  createdAt DateTime       @default(now())
+
+  // Delivery information snapshot
+  recipientName         String?
+  deliveryPhone         String?
+  governorate           String?
+  area                  String?
+  detailedAddress       String?
+  preferredDeliveryTime String?
+
+  // Delivery fee snapshot
+  shippingFee   Decimal @default(0.00) @db.Decimal(10, 2)
+  deliveryAreaId Int?
 
   user              User               @relation(fields: [userId], references: [id], onDelete: Restrict)
   purchases         Purchase[]
@@ -462,6 +528,75 @@ model Checkout {
   subscriptions     Subscription[]
   payment           Payment?
   walletTransaction WalletTransaction?
+  inventoryHolds    InventoryHold[]
+  shipment          Shipment?
+
+  deliveryArea DeliveryArea? @relation(fields: [deliveryAreaId], references: [id], onDelete: Restrict)
 
   @@index([userId, createdAt])
+  @@index([status, expiresAt])
+}
+model InventoryHold {
+  id             Int                @id @default(autoincrement())
+  checkoutId     Int
+  clothingItemId Int
+  status         InventoryHoldStatus @default(ACTIVE)
+  expiresAt      DateTime
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  checkout Checkout @relation(fields: [checkoutId], references: [id], onDelete: Restrict)
+  clothingItem ClothingItem @relation(fields: [clothingItemId], references: [id], onDelete: Restrict)
+
+  @@index([checkoutId, status])
+  @@index([clothingItemId, status, expiresAt])
+  @@index([status, expiresAt])
+}
+model Shipment {
+  id          Int            @id @default(autoincrement())
+  checkoutId  Int            @unique
+  status      ShipmentStatus @default(PENDING)
+  shippedAt   DateTime?
+  deliveredAt DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  checkout Checkout @relation(fields: [checkoutId], references: [id], onDelete: Restrict)
+}
+model DeliveryArea {
+  id          Int      @id @default(autoincrement())
+  governorate String
+  area        String
+  shippingFee Decimal  @db.Decimal(10, 2)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  checkouts Checkout[]
+
+  @@unique([governorate, area])
+  @@index([governorate, isActive])
+}
+enum SubscriptionMonthlyPaymentStatus {
+  PENDING
+  PAID
+}
+
+model SubscriptionMonthlyPayment {
+  id             Int                            @id @default(autoincrement())
+  subscriptionId Int
+  cycleNumber    Int
+  amount         Decimal                        @db.Decimal(10, 2)
+  dueAt          DateTime                       @db.Date
+  status         SubscriptionMonthlyPaymentStatus @default(PENDING)
+  paidAt         DateTime?
+  createdAt      DateTime                       @default(now())
+  updatedAt      DateTime                       @updatedAt
+
+  subscription Subscription      @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  walletTransaction WalletTransaction?
+
+  @@unique([subscriptionId, cycleNumber])
+  @@index([subscriptionId, status])
+  @@index([status, dueAt])
 }

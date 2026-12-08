@@ -1,6 +1,7 @@
 
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -11,7 +12,11 @@ import { ShippingStatusDto } from './dto/shipping-status.dto.js';
 import {
   BoxStatus,
   PickupRequestStatus,
+  CleaningStatus,
+  ClothingStatus,
 } from '../generated/prisma/enums.js';
+
+import { SchedulePickupDto } from './dto/schedule-pickup.dto.js';
 
 @Injectable()
 export class ShippingService {
@@ -19,87 +24,96 @@ export class ShippingService {
     private readonly prisma: PrismaService,
   ) {}
 
-  // Get shipping/return status of a box.
+  // Parent: Get shipping and return status of their own box.
   async getBoxShippingStatus(
     userId: number,
     boxId: number,
   ): Promise<ShippingStatusDto> {
-    const box =
-      await this.prisma.clothingBox.findFirst({
-        where: {
-          id: boxId,
-          subscription: {
-            is: {
-              userId,
-            },
+    const box = await this.prisma.clothingBox.findFirst({
+      where: {
+        id: boxId,
+        subscription: {
+          is: {
+            userId,
           },
         },
-        select: {
-          id: true,
-          status: true,
-          shippedAt: true,
-          returnedAt: true,
-          subscription: {
-            select: {
-              user: {
-                select: {
-                  address: true,
-                },
+      },
+      select: {
+        id: true,
+        status: true,
+        shippedAt: true,
+        deliveredAt: true,
+        returnedAt: true,
+        subscription: {
+          select: {
+            user: {
+              select: {
+                address: true,
               },
             },
           },
         },
-      });
+        pickupRequests: {
+          orderBy: {
+            createdAt: 'desc',
+          },
+          take: 1,
+          select: {
+            status: true,
+            scheduledAt: true,
+          },
+        },
+      },
+    });
 
     if (!box) {
       throw new NotFoundException('Box not found');
     }
+
+    const latestPickupRequest =
+      box.pickupRequests[0] ?? null;
 
     return {
       boxId: box.id,
       status: box.status,
       shippedAt: box.shippedAt,
+      deliveredAt: box.deliveredAt,
       returnedAt: box.returnedAt,
       address: box.subscription.user.address,
+      pickupRequest: latestPickupRequest
+        ? {
+            status: latestPickupRequest.status,
+            scheduledAt: latestPickupRequest.scheduledAt,
+          }
+        : null,
     };
   }
 
-  // Mark a prepared box as shipped.
+  // Admin: Mark a prepared box as shipped.
   async shipBox(boxId: number) {
-    const box =
-      await this.prisma.clothingBox.findUnique({
-        where: { id: boxId },
-        select: {
-          id: true,
-          status: true,
-        },
-      });
-
-    if (!box) {
-      throw new NotFoundException('Box not found');
-    }
-
-    if (box.status !== BoxStatus.PREPARING) {
-      throw new BadRequestException(
-        'Only preparing boxes can be shipped',
-      );
-    }
-
-    const result =
-      await this.prisma.clothingBox.updateMany({
-        where: {
-          id: boxId,
-          status: BoxStatus.PREPARING,
-        },
-        data: {
-          status: BoxStatus.SHIPPED,
-          shippedAt: new Date(),
-        },
-      });
+    const result = await this.prisma.clothingBox.updateMany({
+      where: {
+        id: boxId,
+        status: BoxStatus.PREPARING,
+      },
+      data: {
+        status: BoxStatus.SHIPPED,
+        shippedAt: new Date(),
+      },
+    });
 
     if (result.count !== 1) {
+      const box = await this.prisma.clothingBox.findUnique({
+        where: { id: boxId },
+        select: { id: true },
+      });
+
+      if (!box) {
+        throw new NotFoundException('Box not found');
+      }
+
       throw new BadRequestException(
-        'Box status changed. Please try again',
+        'Only preparing boxes can be shipped',
       );
     }
 
@@ -108,125 +122,388 @@ export class ShippingService {
     });
   }
 
-  // Request pickup for a delivered box.
+  // Admin: Confirm that the box has been delivered.
+  async deliverBox(boxId: number) {
+    const result = await this.prisma.clothingBox.updateMany({
+      where: {
+        id: boxId,
+        status: BoxStatus.SHIPPED,
+      },
+      data: {
+        status: BoxStatus.DELIVERED,
+        deliveredAt: new Date(),
+      },
+    });
+
+    if (result.count !== 1) {
+      const box = await this.prisma.clothingBox.findUnique({
+        where: { id: boxId },
+        select: { id: true },
+      });
+
+      if (!box) {
+        throw new NotFoundException('Box not found');
+      }
+
+      throw new BadRequestException(
+        'Only shipped boxes can be marked as delivered',
+      );
+    }
+
+    return this.prisma.clothingBox.findUnique({
+      where: { id: boxId },
+    });
+  }
+
+  // Parent: Request pickup for their delivered box.
   async requestPickup(
     userId: number,
     boxId: number,
   ) {
-    const box =
-      await this.prisma.clothingBox.findFirst({
-        where: {
-          id: boxId,
-          subscription: {
-            is: {
-              userId,
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          const box = await tx.clothingBox.findFirst({
+            where: {
+              id: boxId,
+              subscription: {
+                is: { userId },
+              },
+            },
+            select: {
+              id: true,
+              status: true,
+            },
+          });
+
+          if (!box) {
+            throw new NotFoundException('Box not found');
+          }
+
+          if (box.status !== BoxStatus.DELIVERED) {
+            throw new BadRequestException(
+              'Only delivered boxes can be picked up',
+            );
+          }
+
+          const existingRequest =
+            await tx.pickupRequest.findFirst({
+              where: {
+                boxId,
+                status: {
+                  in: [
+                    PickupRequestStatus.PENDING,
+                    PickupRequestStatus.SCHEDULED,
+                  ],
+                },
+              },
+              select: {
+                id: true,
+              },
+            });
+
+          if (existingRequest) {
+            throw new ConflictException(
+              'A pickup request already exists for this box',
+            );
+          }
+
+          return tx.pickupRequest.create({
+            data: {
+              boxId,
+              status: PickupRequestStatus.PENDING,
+            },
+          });
+        },
+        {
+          isolationLevel: 'Serializable',
+        },
+      );
+    } catch (error) {
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === 'P2034'
+      ) {
+        throw new ConflictException(
+          'A pickup request already exists or the box status changed. Please try again',
+        );
+      }
+
+      throw error;
+    }
+  }
+
+  // Admin: Get all pickup requests.
+  async getPickupRequests() {
+    return this.prisma.pickupRequest.findMany({
+      orderBy: {
+        createdAt: 'desc',
+      },
+      include: {
+        box: {
+          select: {
+            id: true,
+            status: true,
+            shippedAt: true,
+            deliveredAt: true,
+            returnedAt: true,
+            subscription: {
+              select: {
+                id: true,
+                userId: true,
+              },
             },
           },
         },
-        select: {
-          id: true,
-          status: true,
-        },
-      });
-
-    if (!box) {
-      throw new NotFoundException('Box not found');
-    }
-
-    if (box.status !== BoxStatus.DELIVERED) {
-      throw new BadRequestException(
-        'Only delivered boxes can be picked up',
-      );
-    }
-
-    const existingRequest =
-      await this.prisma.pickupRequest.findFirst({
-        where: {
-          boxId,
-          status: {
-            in: [
-              PickupRequestStatus.PENDING,
-              PickupRequestStatus.SCHEDULED,
-            ],
-          },
-        },
-        select: {
-          id: true,
-        },
-      });
-
-    if (existingRequest) {
-      throw new BadRequestException(
-        'A pickup request already exists for this box',
-      );
-    }
-
-    return this.prisma.pickupRequest.create({
-      data: {
-        boxId,
-        status: PickupRequestStatus.PENDING,
       },
     });
   }
 
-  // Confirm box return.
+  // Admin: Schedule a pending pickup request.
+  async schedulePickup(
+    requestId: number,
+    dto: SchedulePickupDto,
+  ) {
+    const scheduledAt = new Date(dto.scheduledAt);
+
+    if (
+      Number.isNaN(scheduledAt.getTime()) ||
+      scheduledAt <= new Date()
+    ) {
+      throw new BadRequestException(
+        'Pickup date must be in the future',
+      );
+    }
+
+    const result = await this.prisma.pickupRequest.updateMany({
+      where: {
+        id: requestId,
+        status: PickupRequestStatus.PENDING,
+        box: {
+          is: {
+            status: BoxStatus.DELIVERED,
+          },
+        },
+      },
+      data: {
+        status: PickupRequestStatus.SCHEDULED,
+        scheduledAt,
+      },
+    });
+
+    if (result.count !== 1) {
+      const request = await this.prisma.pickupRequest.findUnique({
+        where: { id: requestId },
+        select: { id: true },
+      });
+
+      if (!request) {
+        throw new NotFoundException(
+          'Pickup request not found',
+        );
+      }
+
+      throw new BadRequestException(
+        'Only pending requests for delivered boxes can be scheduled',
+      );
+    }
+
+    return this.prisma.pickupRequest.findUnique({
+      where: { id: requestId },
+    });
+  }
+
+  // Admin: Cancel or reject a pickup request.
+  async cancelPickup(requestId: number) {
+    const result = await this.prisma.pickupRequest.updateMany({
+      where: {
+        id: requestId,
+        status: {
+          in: [
+            PickupRequestStatus.PENDING,
+            PickupRequestStatus.SCHEDULED,
+          ],
+        },
+      },
+      data: {
+        status: PickupRequestStatus.CANCELLED,
+        scheduledAt: null,
+      },
+    });
+
+    if (result.count !== 1) {
+      const request = await this.prisma.pickupRequest.findUnique({
+        where: { id: requestId },
+        select: { id: true },
+      });
+
+      if (!request) {
+        throw new NotFoundException(
+          'Pickup request not found',
+        );
+      }
+
+      throw new BadRequestException(
+        'Only pending or scheduled requests can be cancelled',
+      );
+    }
+
+    return this.prisma.pickupRequest.findUnique({
+      where: { id: requestId },
+    });
+  }
+
+  // Admin: Confirm that the box has been returned.
   async returnBox(boxId: number) {
-    const box =
-      await this.prisma.clothingBox.findUnique({
+    return this.prisma.$transaction(async (tx) => {
+      const box = await tx.clothingBox.findUnique({
         where: { id: boxId },
         select: {
           id: true,
           status: true,
+          boxItems: {
+            select: {
+              clothingItemId: true,
+            },
+          },
         },
       });
 
-    if (!box) {
-      throw new NotFoundException('Box not found');
-    }
+      if (!box) {
+        throw new NotFoundException('Box not found');
+      }
 
-    if (box.status !== BoxStatus.DELIVERED) {
-      throw new BadRequestException(
-        'Only delivered boxes can be returned',
-      );
-    }
+      if (box.status !== BoxStatus.DELIVERED) {
+        throw new BadRequestException(
+          'Only delivered boxes can be returned',
+        );
+      }
 
-    return this.prisma.$transaction(async (tx) => {
-      const result =
-        await tx.clothingBox.updateMany({
+      const scheduledRequest =
+        await tx.pickupRequest.findFirst({
           where: {
-            id: boxId,
-            status: BoxStatus.DELIVERED,
+            boxId,
+            status: PickupRequestStatus.SCHEDULED,
           },
-          data: {
-            status: BoxStatus.RETURNED,
-            returnedAt: new Date(),
+          select: {
+            id: true,
           },
         });
 
-      if (result.count !== 1) {
+      if (!scheduledRequest) {
         throw new BadRequestException(
+          'The box must have a scheduled pickup before it can be returned',
+        );
+      }
+
+      const clothingItemIds = box.boxItems.map(
+        (item) => item.clothingItemId,
+      );
+
+      // Move all returned items to CLEANING.
+      if (clothingItemIds.length > 0) {
+        const itemUpdate =
+          await tx.clothingItem.updateMany({
+            where: {
+              id: {
+                in: clothingItemIds,
+              },
+              status: ClothingStatus.IN_BOX,
+            },
+            data: {
+              status: ClothingStatus.CLEANING,
+            },
+          });
+
+        if (itemUpdate.count !== clothingItemIds.length) {
+          throw new ConflictException(
+            'One or more clothing items are not in the box or their status has changed',
+          );
+        }
+
+        // Create a cleaning record for every returned item.
+        await tx.cleaningRecord.createMany({
+          data: clothingItemIds.map((clothingItemId) => ({
+            clothingItemId,
+            method: 'BOX_RETURN',
+            status: CleaningStatus.IN_PROGRESS,
+          })),
+        });
+      }
+
+      const result = await tx.clothingBox.updateMany({
+        where: {
+          id: boxId,
+          status: BoxStatus.DELIVERED,
+        },
+        data: {
+          status: BoxStatus.RETURNED,
+          returnedAt: new Date(),
+        },
+      });
+
+      if (result.count !== 1) {
+        throw new ConflictException(
           'Box status changed. Please try again',
         );
       }
 
-      await tx.pickupRequest.updateMany({
+      await tx.pickupRequest.update({
         where: {
-          boxId,
-          status: {
-            in: [
-              PickupRequestStatus.PENDING,
-              PickupRequestStatus.SCHEDULED,
-            ],
-          },
+          id: scheduledRequest.id,
         },
         data: {
           status: PickupRequestStatus.COMPLETED,
         },
       });
 
+      // Cancel any other pending request for the same box.
+      await tx.pickupRequest.updateMany({
+        where: {
+          boxId,
+          status: PickupRequestStatus.PENDING,
+        },
+        data: {
+          status: PickupRequestStatus.CANCELLED,
+        },
+      });
+
       return tx.clothingBox.findUnique({
         where: { id: boxId },
+        include: {
+          boxItems: {
+            include: {
+              clothingItem: true,
+            },
+          },
+        },
       });
+    });
+  }
+
+  // Admin: Get all clothing boxes.
+  async getAllBoxes() {
+    return this.prisma.clothingBox.findMany({
+      orderBy: {
+        createdAt: 'desc',
+      },
+      select: {
+        id: true,
+        subscriptionId: true,
+        status: true,
+        shippedAt: true,
+        deliveredAt: true,
+        returnedAt: true,
+        createdAt: true,
+        subscription: {
+          select: {
+            id: true,
+            userId: true,
+          },
+        },
+      },
     });
   }
 }

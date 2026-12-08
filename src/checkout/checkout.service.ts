@@ -9,28 +9,34 @@ import {
 
 import {
   CartItemType,
+  CheckoutStatus,
   ClothingStatus,
+  InventoryHoldStatus,
   OrderStatus,
   PaymentStatus,
   ReferenceType,
   RentalStatus,
   Role,
+  ShipmentStatus,
   SubscriptionStatus,
+  SubscriptionMonthlyPaymentStatus,
   WalletTransactionType,
 } from '../generated/prisma/enums.js';
 
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prismaService.js';
 import type { AuthenticatedUser } from '../auth/jwt.strategy.js';
+import type { CheckoutDto } from './dto/checkout.dto.js';
 
 const MAX_RENTAL_DAYS = 14;
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
+const CHECKOUT_DURATION_MS = 60 * 60 * 1000;
+
+const ALLOWED_SUBSCRIPTION_DURATIONS = [6, 12, 24];
 
 @Injectable()
 export class CheckoutService {
-  constructor(
-    private readonly prisma: PrismaService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   private toDay(value: Date): Date {
     return new Date(
@@ -58,12 +64,12 @@ export class CheckoutService {
     );
   }
 
-  private addOneMonth(date: Date): Date {
+  private addMonths(date: Date, months: number): Date {
     const year = date.getUTCFullYear();
     const month = date.getUTCMonth();
     const day = date.getUTCDate();
 
-    const targetMonth = month + 1;
+    const targetMonth = month + months;
 
     const lastDay = new Date(
       Date.UTC(year, targetMonth + 1, 0),
@@ -78,7 +84,24 @@ export class CheckoutService {
     );
   }
 
-  async checkout(user: AuthenticatedUser) {
+  private validateSubscriptionDuration(
+    durationMonths: number,
+  ): void {
+    if (
+      !ALLOWED_SUBSCRIPTION_DURATIONS.includes(
+        durationMonths,
+      )
+    ) {
+      throw new BadRequestException(
+        'Subscription duration must be 6, 12 or 24 months',
+      );
+    }
+  }
+
+  async checkout(
+    user: AuthenticatedUser,
+    dto: CheckoutDto,
+  ) {
     if (user.role !== Role.PARENT) {
       throw new ForbiddenException(
         'Only parents can checkout',
@@ -88,7 +111,114 @@ export class CheckoutService {
     try {
       return await this.prisma.$transaction(
         async (tx) => {
-          // 1. Load the user's cart.
+          const now = new Date();
+
+          // 1. Expire this user's old pending checkouts.
+          const expiredCheckouts =
+            await tx.checkout.findMany({
+              where: {
+                userId: user.userId,
+                status: CheckoutStatus.PENDING,
+                expiresAt: {
+                  lte: now,
+                },
+              },
+              select: {
+                id: true,
+              },
+            });
+
+          const expiredIds = expiredCheckouts.map(
+            (checkout) => checkout.id,
+          );
+
+          if (expiredIds.length > 0) {
+            await tx.checkout.updateMany({
+              where: {
+                id: { in: expiredIds },
+                status: CheckoutStatus.PENDING,
+              },
+              data: {
+                status: CheckoutStatus.EXPIRED,
+              },
+            });
+
+            await tx.inventoryHold.updateMany({
+              where: {
+                checkoutId: { in: expiredIds },
+                status: InventoryHoldStatus.ACTIVE,
+              },
+              data: {
+                status: InventoryHoldStatus.EXPIRED,
+              },
+            });
+
+            await tx.purchase.updateMany({
+              where: {
+                checkoutId: { in: expiredIds },
+                status: OrderStatus.PENDING,
+              },
+              data: {
+                status: OrderStatus.CANCELLED,
+              },
+            });
+
+            await tx.rental.updateMany({
+              where: {
+                checkoutId: { in: expiredIds },
+                status: RentalStatus.PENDING,
+              },
+              data: {
+                status: RentalStatus.CANCELLED,
+              },
+            });
+
+            await tx.subscription.updateMany({
+              where: {
+                checkoutId: { in: expiredIds },
+                status: SubscriptionStatus.PENDING,
+              },
+              data: {
+                status: SubscriptionStatus.CANCELLED,
+              },
+            });
+          }
+
+          // 2. Release all expired active inventory holds.
+          await tx.inventoryHold.updateMany({
+            where: {
+              status: InventoryHoldStatus.ACTIVE,
+              expiresAt: {
+                lte: now,
+              },
+            },
+            data: {
+              status: InventoryHoldStatus.EXPIRED,
+            },
+          });
+
+          // 3. Do not allow another valid pending checkout.
+          const existingCheckout =
+            await tx.checkout.findFirst({
+              where: {
+                userId: user.userId,
+                status: CheckoutStatus.PENDING,
+                expiresAt: {
+                  gt: now,
+                },
+              },
+              select: {
+                id: true,
+              },
+            });
+
+          if (existingCheckout) {
+            throw new ConflictException(
+              'You already have a pending checkout',
+            );
+          }
+
+          // 4. Load the cart.
           const cart = await tx.cart.findUnique({
             where: {
               userId: user.userId,
@@ -108,8 +238,6 @@ export class CheckoutService {
             );
           }
 
-          const cartItems = cart.items;
-
           let total = new Prisma.Decimal(0);
 
           const purchaseItems: Array<{
@@ -128,14 +256,16 @@ export class CheckoutService {
             planId: number;
             childId: number;
             price: Prisma.Decimal;
+            durationMonths: number;
           }> = [];
 
-          // Prevent duplicate purchases and mixing purchase/rental
-          // for the same clothing item.
-          const clothingTypes = new Map<number, CartItemType>();
+          const clothingTypes = new Map<
+            number,
+            CartItemType
+          >();
 
-          // 2. Validate every cart item and calculate prices.
-          for (const cartItem of cartItems) {
+          // 5. Validate cart items and calculate total.
+          for (const cartItem of cart.items) {
             if (cartItem.quantity !== 1) {
               throw new BadRequestException(
                 'Invalid cart item quantity',
@@ -205,6 +335,26 @@ export class CheckoutService {
               if (
                 cartItem.type === CartItemType.PURCHASE
               ) {
+                const existingHold =
+                  await tx.inventoryHold.findFirst({
+                    where: {
+                      clothingItemId: clothingItem.id,
+                      status: InventoryHoldStatus.ACTIVE,
+                      expiresAt: {
+                        gt: now,
+                      },
+                    },
+                    select: {
+                      id: true,
+                    },
+                  });
+
+                if (existingHold) {
+                  throw new ConflictException(
+                    'This clothing item is already reserved',
+                  );
+                }
+
                 const price = clothingItem.salePrice;
 
                 purchaseItems.push({
@@ -259,7 +409,6 @@ export class CheckoutService {
                   );
                 }
 
-                // Recheck existing reservations.
                 const existingRental =
                   await tx.rental.findFirst({
                     where: {
@@ -288,7 +437,6 @@ export class CheckoutService {
                   );
                 }
 
-                // Check overlapping rental periods inside this cart.
                 const overlappingCartRental =
                   rentalItems.some(
                     (item) =>
@@ -318,7 +466,6 @@ export class CheckoutService {
             } else if (
               cartItem.type === CartItemType.SUBSCRIPTION
             ) {
-              // Subscription.
               if (!cartItem.planId || !cartItem.childId) {
                 throw new BadRequestException(
                   'Plan ID and child ID are required',
@@ -355,12 +502,18 @@ export class CheckoutService {
                 );
               }
 
+              this.validateSubscriptionDuration(
+                plan.durationMonths,
+              );
+
+              // First month only. Future months are paid manually.
               const price = plan.monthlyPrice;
 
               subscriptionItems.push({
                 planId: plan.id,
                 childId: child.id,
                 price,
+                durationMonths: plan.durationMonths,
               });
 
               total = total.plus(price);
@@ -371,51 +524,122 @@ export class CheckoutService {
             }
           }
 
+          // 6. Validate delivery only when purchases exist.
+          let deliveryArea: {
+            id: number;
+            governorate: string;
+            area: string;
+            shippingFee: Prisma.Decimal;
+          } | null = null;
+
+          let shippingFee = new Prisma.Decimal(0);
+
+          if (purchaseItems.length > 0) {
+            if (
+              dto.deliveryAreaId === undefined ||
+              !dto.recipientName?.trim() ||
+              !dto.deliveryPhone?.trim() ||
+              !dto.detailedAddress?.trim()
+            ) {
+              throw new BadRequestException(
+                'Delivery area, recipient name, phone and detailed address are required for purchases',
+              );
+            }
+
+            deliveryArea =
+              await tx.deliveryArea.findFirst({
+                where: {
+                  id: dto.deliveryAreaId,
+                  isActive: true,
+                },
+                select: {
+                  id: true,
+                  governorate: true,
+                  area: true,
+                  shippingFee: true,
+                },
+              });
+
+            if (!deliveryArea) {
+              throw new NotFoundException(
+                'Delivery area not found or inactive',
+              );
+            }
+
+            shippingFee = deliveryArea.shippingFee;
+            total = total.plus(shippingFee);
+          }
+
           if (total.lessThanOrEqualTo(0)) {
             throw new BadRequestException(
               'Checkout total must be greater than zero',
             );
           }
 
-          // 3. Create one Checkout record.
+          // 7. Create one pending checkout.
+          const expiresAt = new Date(
+            now.getTime() + CHECKOUT_DURATION_MS,
+          );
+
           const checkout = await tx.checkout.create({
             data: {
               userId: user.userId,
               total,
+              status: CheckoutStatus.PENDING,
+              expiresAt,
+
+              deliveryAreaId: deliveryArea?.id ?? null,
+              governorate:
+                deliveryArea?.governorate ?? null,
+              area: deliveryArea?.area ?? null,
+
+              recipientName:
+                purchaseItems.length > 0
+                  ? dto.recipientName!.trim()
+                  : null,
+
+              deliveryPhone:
+                purchaseItems.length > 0
+                  ? dto.deliveryPhone!.trim()
+                  : null,
+
+              detailedAddress:
+                purchaseItems.length > 0
+                  ? dto.detailedAddress!.trim()
+                  : null,
+
+              preferredDeliveryTime:
+                purchaseItems.length > 0
+                  ? dto.preferredDeliveryTime?.trim() || null
+                  : null,
+
+              shippingFee,
             },
           });
 
-          // 4. Create purchases.
+          // 8. Create temporary holds for purchases only.
           for (const item of purchaseItems) {
-            const claimed =
-              await tx.clothingItem.updateMany({
-                where: {
-                  id: item.clothingItemId,
-                  status: ClothingStatus.AVAILABLE,
-                },
-                data: {
-                  status: ClothingStatus.SOLD,
-                },
-              });
-
-            if (claimed.count !== 1) {
-              throw new ConflictException(
-                'A clothing item is no longer available for purchase',
-              );
-            }
+            await tx.inventoryHold.create({
+              data: {
+                checkoutId: checkout.id,
+                clothingItemId: item.clothingItemId,
+                status: InventoryHoldStatus.ACTIVE,
+                expiresAt,
+              },
+            });
 
             await tx.purchase.create({
               data: {
                 userId: user.userId,
                 clothingItemId: item.clothingItemId,
                 price: item.price,
-                status: OrderStatus.PAID,
+                status: OrderStatus.PENDING,
                 checkoutId: checkout.id,
               },
             });
           }
 
-          // 5. Create rentals.
+          // 9. Create pending rentals.
           for (const item of rentalItems) {
             await tx.rental.create({
               data: {
@@ -430,79 +654,64 @@ export class CheckoutService {
             });
           }
 
-          // 6. Create subscriptions.
-          const startDate = this.today();
-          const endDate = this.addOneMonth(startDate);
+          // 10. Create pending subscriptions with full duration.
+          const subscriptionStartDate = this.today();
 
           for (const item of subscriptionItems) {
+            const subscriptionEndDate = this.addMonths(
+              subscriptionStartDate,
+              item.durationMonths,
+            );
+
             await tx.subscription.create({
               data: {
                 userId: user.userId,
                 childId: item.childId,
                 planId: item.planId,
-                status: SubscriptionStatus.ACTIVE,
-                startDate,
-                endDate,
+                status: SubscriptionStatus.PENDING,
+                startDate: subscriptionStartDate,
+                endDate: subscriptionEndDate,
                 checkoutId: checkout.id,
               },
             });
           }
 
-          // 7. Debit the wallet exactly once.
-          const debit = await tx.user.updateMany({
-            where: {
-              id: user.userId,
-              walletBalance: {
-                gte: total,
-              },
-            },
-            data: {
-              walletBalance: {
-                decrement: total,
-              },
-            },
-          });
-
-          if (debit.count !== 1) {
-            throw new ConflictException(
-              'Insufficient wallet balance',
-            );
-          }
-
-          // 8. Create one Payment for the whole checkout.
+          // 11. Create one pending payment for the checkout.
           await tx.payment.create({
             data: {
               userId: user.userId,
               amount: total,
               type: 'WALLET',
-              status: PaymentStatus.PAID,
+              status: PaymentStatus.PENDING,
               refType: ReferenceType.CHECKOUT,
               refId: checkout.id,
               checkoutId: checkout.id,
-              paidAt: new Date(),
+              paidAt: null,
             },
           });
 
-          // 9. Create one WalletTransaction.
-          await tx.walletTransaction.create({
-            data: {
-              userId: user.userId,
-              amount: total,
-              type: WalletTransactionType.DEBIT,
-              refType: ReferenceType.CHECKOUT,
-              refId: checkout.id,
-              checkoutId: checkout.id,
-            },
-          });
+          // No wallet debit here.
+          // No wallet transaction here.
+          // No clothing item is marked SOLD here.
+          // No shipment is created before payment.
 
-          // 10. Empty the cart only after all operations succeed.
+          // 12. Empty the cart in the same transaction.
           await tx.cartItem.deleteMany({
             where: {
               cartId: cart.id,
             },
           });
 
-          // Return the completed checkout with its records.
+          await tx.cart.update({
+            where: {
+              id: cart.id,
+            },
+            data: {
+              lastActivityAt: now,
+            },
+          });
+
+          // 13. Return the pending checkout.
           return tx.checkout.findUnique({
             where: {
               id: checkout.id,
@@ -533,7 +742,9 @@ export class CheckoutService {
                 },
               },
               payment: true,
-              walletTransaction: true,
+              inventoryHolds: true,
+              deliveryArea: true,
+              shipment: true,
             },
           });
         },
@@ -553,7 +764,459 @@ export class CheckoutService {
         );
       }
 
+      if (
+        error instanceof
+          Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException(
+          'A checkout or inventory reservation already exists',
+        );
+      }
+
       throw error;
     }
+  }
+
+  async confirmCheckout(
+    user: AuthenticatedUser,
+    checkoutId: number,
+  ) {
+    if (user.role !== Role.PARENT) {
+      throw new ForbiddenException(
+        'Only parents can confirm checkout',
+      );
+    }
+
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        const now = new Date();
+
+        // 1. Find checkout belonging to this user.
+        const checkout = await tx.checkout.findFirst({
+          where: {
+            id: checkoutId,
+            userId: user.userId,
+          },
+          include: {
+            purchases: true,
+            rentals: true,
+            subscriptions: {
+              include: {
+                plan: true,
+              },
+            },
+            payment: true,
+            inventoryHolds: true,
+          },
+        });
+
+        if (!checkout) {
+          throw new NotFoundException(
+            'Checkout not found',
+          );
+        }
+
+        // 2. Prevent duplicate payment.
+        if (checkout.status === CheckoutStatus.PAID) {
+          return {
+            alreadyPaid: true,
+            checkout,
+          };
+        }
+
+        if (checkout.status !== CheckoutStatus.PENDING) {
+          throw new ConflictException(
+            'Checkout is not pending',
+          );
+        }
+
+        // 3. Expire checkout if its deadline passed.
+        if (checkout.expiresAt <= now) {
+          await tx.checkout.updateMany({
+            where: {
+              id: checkoutId,
+              status: CheckoutStatus.PENDING,
+            },
+            data: {
+              status: CheckoutStatus.EXPIRED,
+            },
+          });
+
+          await tx.inventoryHold.updateMany({
+            where: {
+              checkoutId,
+              status: InventoryHoldStatus.ACTIVE,
+            },
+            data: {
+              status: InventoryHoldStatus.EXPIRED,
+            },
+          });
+
+          await tx.purchase.updateMany({
+            where: {
+              checkoutId,
+              status: OrderStatus.PENDING,
+            },
+            data: {
+              status: OrderStatus.CANCELLED,
+            },
+          });
+
+          await tx.rental.updateMany({
+            where: {
+              checkoutId,
+              status: RentalStatus.PENDING,
+            },
+            data: {
+              status: RentalStatus.CANCELLED,
+            },
+          });
+
+          await tx.subscription.updateMany({
+            where: {
+              checkoutId,
+              status: SubscriptionStatus.PENDING,
+            },
+            data: {
+              status: SubscriptionStatus.CANCELLED,
+            },
+          });
+
+          return {
+            expired: true,
+          };
+        }
+
+        // 4. Verify pending payment.
+        if (
+          !checkout.payment ||
+          checkout.payment.status !== PaymentStatus.PENDING
+        ) {
+          throw new ConflictException(
+            'Pending payment not found',
+          );
+        }
+
+        // 5. Verify all purchase holds are still valid.
+        const activeHolds =
+          await tx.inventoryHold.count({
+            where: {
+              checkoutId,
+              status: InventoryHoldStatus.ACTIVE,
+              expiresAt: {
+                gt: now,
+              },
+            },
+          });
+
+        if (activeHolds !== checkout.purchases.length) {
+          throw new ConflictException(
+            'One or more inventory reservations are no longer valid',
+          );
+        }
+
+        // 6. Verify and claim purchased clothing items.
+        for (const purchase of checkout.purchases) {
+          const hold = checkout.inventoryHolds.find(
+            (item) =>
+              item.clothingItemId === purchase.clothingItemId &&
+              item.status === InventoryHoldStatus.ACTIVE &&
+              item.expiresAt > now,
+          );
+
+          if (!hold) {
+            throw new ConflictException(
+              'A purchase reservation has expired',
+            );
+          }
+
+          const claimed = await tx.clothingItem.updateMany({
+            where: {
+              id: purchase.clothingItemId,
+              status: ClothingStatus.AVAILABLE,
+            },
+            data: {
+              status: ClothingStatus.SOLD,
+            },
+          });
+
+          if (claimed.count !== 1) {
+            throw new ConflictException(
+              'A clothing item is no longer available',
+            );
+          }
+        }
+
+        // 7. Debit wallet exactly once.
+        const debit = await tx.user.updateMany({
+          where: {
+            id: user.userId,
+            walletBalance: {
+              gte: checkout.total,
+            },
+          },
+          data: {
+            walletBalance: {
+              decrement: checkout.total,
+            },
+          },
+        });
+
+        if (debit.count !== 1) {
+          throw new ConflictException(
+            'Insufficient wallet balance',
+          );
+        }
+
+        // 8. Mark payment as paid.
+        const paymentUpdate =
+          await tx.payment.updateMany({
+            where: {
+              id: checkout.payment.id,
+              userId: user.userId,
+              status: PaymentStatus.PENDING,
+            },
+            data: {
+              status: PaymentStatus.PAID,
+              paidAt: now,
+            },
+          });
+
+        if (paymentUpdate.count !== 1) {
+          throw new ConflictException(
+            'Payment has already been processed',
+          );
+        }
+
+        // 9. Mark purchases as paid.
+        const purchaseUpdate =
+          await tx.purchase.updateMany({
+            where: {
+              checkoutId,
+              status: OrderStatus.PENDING,
+            },
+            data: {
+              status: OrderStatus.PAID,
+            },
+          });
+
+        if (
+          purchaseUpdate.count !==
+          checkout.purchases.length
+        ) {
+          throw new ConflictException(
+            'Some purchases could not be confirmed',
+          );
+        }
+
+        // 10. Activate rentals.
+        const rentalUpdate =
+          await tx.rental.updateMany({
+            where: {
+              checkoutId,
+              status: RentalStatus.PENDING,
+            },
+            data: {
+              status: RentalStatus.ACTIVE,
+            },
+          });
+
+        if (
+          rentalUpdate.count !== checkout.rentals.length
+        ) {
+          throw new ConflictException(
+            'Some rentals could not be activated',
+          );
+        }
+
+        for (const rental of checkout.rentals) {
+          const itemUpdate =
+            await tx.clothingItem.updateMany({
+              where: {
+                id: rental.clothingItemId,
+                status: ClothingStatus.AVAILABLE,
+              },
+              data: {
+                status: ClothingStatus.RENTED,
+              },
+            });
+
+          if (itemUpdate.count !== 1) {
+            throw new ConflictException(
+              'A rental item is no longer available',
+            );
+          }
+        }
+
+        // 11. Activate subscriptions and create monthly payments.
+        const subscriptionStartDate = this.today();
+
+        for (const subscription of checkout.subscriptions) {
+          const durationMonths =
+            subscription.plan.durationMonths;
+
+          this.validateSubscriptionDuration(
+            durationMonths,
+          );
+
+          const subscriptionEndDate = this.addMonths(
+            subscriptionStartDate,
+            durationMonths,
+          );
+
+          const subscriptionUpdate =
+            await tx.subscription.updateMany({
+              where: {
+                id: subscription.id,
+                userId: user.userId,
+                status: SubscriptionStatus.PENDING,
+              },
+              data: {
+                status: SubscriptionStatus.ACTIVE,
+                startDate: subscriptionStartDate,
+                endDate: subscriptionEndDate,
+              },
+            });
+
+          if (subscriptionUpdate.count !== 1) {
+            throw new ConflictException(
+              'A subscription could not be activated',
+            );
+          }
+
+          // Create one payment record for every subscription month.
+          // The first month is paid through this checkout.
+          // Future months remain pending for manual wallet payment.
+          const monthlyPayments = Array.from(
+            { length: durationMonths },
+            (_, index) => {
+              const cycleNumber = index + 1;
+
+              return {
+                subscriptionId: subscription.id,
+                cycleNumber,
+                amount: subscription.plan.monthlyPrice,
+                dueAt: this.addMonths(
+                  subscriptionStartDate,
+                  index,
+                ),
+                status:
+                  cycleNumber === 1
+                    ? SubscriptionMonthlyPaymentStatus.PAID
+                    : SubscriptionMonthlyPaymentStatus.PENDING,
+                paidAt: cycleNumber === 1 ? now : null,
+              };
+            },
+          );
+
+          await tx.subscriptionMonthlyPayment.createMany({
+            data: monthlyPayments,
+          });
+        }
+
+        // 12. Consume inventory holds.
+        const holdsUpdate =
+          await tx.inventoryHold.updateMany({
+            where: {
+              checkoutId,
+              status: InventoryHoldStatus.ACTIVE,
+            },
+            data: {
+              status: InventoryHoldStatus.CONSUMED,
+            },
+          });
+
+        if (
+          holdsUpdate.count !== checkout.purchases.length
+        ) {
+          throw new ConflictException(
+            'Some inventory reservations could not be consumed',
+          );
+        }
+
+        // 13. Mark checkout as paid.
+        const checkoutUpdate =
+          await tx.checkout.updateMany({
+            where: {
+              id: checkoutId,
+              userId: user.userId,
+              status: CheckoutStatus.PENDING,
+            },
+            data: {
+              status: CheckoutStatus.PAID,
+            },
+          });
+
+        if (checkoutUpdate.count !== 1) {
+          throw new ConflictException(
+            'Checkout has already been processed',
+          );
+        }
+
+        // 14. Create one shipment for all purchases.
+        if (checkout.purchases.length > 0) {
+          await tx.shipment.create({
+            data: {
+              checkoutId,
+              status: ShipmentStatus.PENDING,
+            },
+          });
+        }
+
+        // 15. Create exactly one wallet debit transaction for checkout.
+        await tx.walletTransaction.create({
+          data: {
+            userId: user.userId,
+            amount: checkout.total,
+            type: WalletTransactionType.DEBIT,
+            refType: ReferenceType.CHECKOUT,
+            refId: checkoutId,
+            checkoutId,
+          },
+        });
+
+        // 16. Return updated checkout.
+        return {
+          alreadyPaid: false,
+          checkout: await tx.checkout.findUnique({
+            where: {
+              id: checkoutId,
+            },
+            include: {
+              purchases: true,
+              rentals: true,
+              subscriptions: {
+                include: {
+                  plan: true,
+                  monthlyPayments: {
+                    orderBy: {
+                      cycleNumber: 'asc',
+                    },
+                  },
+                },
+              },
+              payment: true,
+              walletTransaction: true,
+              inventoryHolds: true,
+              deliveryArea: true,
+              shipment: true,
+            },
+          }),
+        };
+      },
+      {
+        isolationLevel:
+          Prisma.TransactionIsolationLevel.Serializable,
+      },
+    );
+
+    if ('expired' in result && result.expired) {
+      throw new ConflictException(
+        'Checkout has expired. Please create a new checkout',
+      );
+    }
+
+    return result;
   }
 }

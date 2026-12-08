@@ -1,0 +1,889 @@
+﻿
+
+========== C:\Users\TARAKJI\sharnaqa\src\auth\auth.controller.ts ==========
+
+import {
+  Body,
+  Controller,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import type { Request } from 'express';
+import { Throttle } from '@nestjs/throttler';
+import { AuthService } from './auth.service.js';
+import { JwtAuthGuard } from './jwt-auth.guard.js';
+import { RegisterDto } from './dto/register.dto.js';
+import { LoginDto } from './dto/login.dto.js';
+import { RefreshTokenDto } from './dto/refresh-token.dto.js';
+import { AuthenticatedUser } from './jwt.strategy.js';
+import { CurrentUser } from '../common/decoraters/user.decorater.js';
+
+@Controller('auth')
+export class AuthController {
+  constructor(
+    private readonly authService: AuthService,
+  ) {}
+
+  @Post('register')
+  register(@Body() dto: RegisterDto) {
+    return this.authService.register(dto);
+  }
+
+  @Post('login')
+@HttpCode(HttpStatus.OK)
+@Throttle({ default: { limit: 5, ttl: 60000 } })
+login(@Body() dto: LoginDto) {
+  return this.authService.login(dto);
+}
+
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  refresh(@Body() dto: RefreshTokenDto) {
+    return this.authService.refresh(
+      dto.refreshToken,
+    );
+  }
+
+  @Post('logout-all')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  logoutAll(@CurrentUser('userId') userId: number) {
+    return this.authService.logoutAll(
+      userId    );
+  }
+
+  @Post('logout-others')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  logoutOthers(@CurrentUser('userId') userId: number,
+  @CurrentUser('sessionId') sessionId: number,) {
+    return this.authService.logoutOthers(
+    userId,
+    sessionId    );
+  }
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\boxes\boxes.controller.ts ==========
+
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseIntPipe,
+    Query,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import { BoxesQueryDto } from './dto/boxes-query.dto.js';
+import { BoxesService } from './boxes.service.js';
+import { CreateBoxDto } from './dto/create-box.dto.js';
+import { UpdateBoxItemsDto } from './dto/update-box.dto.js';
+import { Roles } from '../common/decoraters/Roles.decorater.js';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { RolesGuard } from '../common/guards/guards.roles.js';
+import { CurrentUser } from '../common/decoraters/user.decorater.js';
+import { enumRoles } from '../common/enums/enumRoles.js';
+
+@Controller('boxes')
+@UseGuards(JwtAuthGuard, RolesGuard)
+export class BoxesController {
+  constructor(
+    private readonly boxesService: BoxesService,
+  ) {}
+
+  // Get all boxes belonging to the logged-in parent
+  @Get()
+@Roles(enumRoles.PARENT)
+findAll(
+  @CurrentUser('userId') userId: number,
+  @Query() query: BoxesQueryDto,
+) {
+  return this.boxesService.findAll(userId, query);
+}
+
+  // Get a specific box
+  @Get(':id')
+  @Roles(enumRoles.PARENT)
+  findOne(
+    @CurrentUser('userId') userId: number,
+    @Param('id', ParseIntPipe) boxId: number,
+  ) {
+    return this.boxesService.findOne(userId, boxId);
+  }
+
+  // Admin creates a new box
+  @Post()
+  @Roles(enumRoles.ADMIN)
+  createBox(
+    @Body() dto: CreateBoxDto,
+  ) {
+    return this.boxesService.createBox(dto);
+  }
+
+  // Parent updates box items before shipping
+  @Patch(':id/items')
+  @Roles(enumRoles.PARENT)
+  updateItems(
+    @CurrentUser('userId') userId: number,
+    @Param('id', ParseIntPipe) boxId: number,
+    @Body() dto: UpdateBoxItemsDto,
+  ) {
+    return this.boxesService.updateItems(
+      userId,
+      boxId,
+      dto,
+    );
+  }
+
+  // Parent confirms receipt
+  @Post(':id/confirm-receipt')
+  @Roles(enumRoles.PARENT)
+  confirmReceipt(
+    @CurrentUser('userId') userId: number,
+    @Param('id', ParseIntPipe) boxId: number,
+  ) {
+    return this.boxesService.confirmReceipt(
+      userId,
+      boxId,
+    );
+  }
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\child\child.controller.ts ==========
+
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import type { Request } from 'express';
+import { ChildService } from './child.service.js';
+import { CreateChildDto } from './dto/create-child.dto.js';
+import { UpdateChildDto } from './dto/update-child.dto.js';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { AuthenticatedUser } from '../auth/jwt.strategy.js';
+
+type AuthenticatedRequest = Request & {
+  user: AuthenticatedUser;
+};
+
+@Controller('children')
+@UseGuards(JwtAuthGuard)
+export class ChildController {
+  constructor(
+    private readonly childService: ChildService,
+  ) {}
+
+  @Post()
+  create(
+    @Req() request: AuthenticatedRequest,
+    @Body() dto: CreateChildDto,
+  ) {
+    return this.childService.create(
+      request.user.userId,
+      dto,
+    );
+  }
+
+  @Get()
+  findAll(
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.childService.findAll(
+      request.user.userId,
+    );
+  }
+
+  @Get(':id')
+  findOne(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) childId: number,
+  ) {
+    return this.childService.findOne(
+      request.user.userId,
+      childId,
+    );
+  }
+
+  @Patch(':id')
+  update(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) childId: number,
+    @Body() dto: UpdateChildDto,
+  ) {
+    return this.childService.update(
+      request.user.userId,
+      childId,
+      dto,
+    );
+  }
+
+  @Delete(':id')
+  remove(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) childId: number,
+  ) {
+    return this.childService.remove(
+      request.user.userId,
+      childId,
+    );
+  }
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\exchanges\exchanges.controller.ts ==========
+
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import { ExchangesService } from './exchanges.service.js';
+import { CreateExchangeDto } from './dto/create-exchange.dto.js';
+import { Roles } from '../common/decoraters/Roles.decorater.js';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { RolesGuard } from '../common/guards/guards.roles.js';
+import { enumRoles } from '../common/enums/enumRoles.js';
+import { CurrentUser } from '../common/decoraters/user.decorater.js';
+
+@Controller('exchanges')
+@UseGuards(JwtAuthGuard, RolesGuard)
+export class ExchangesController {
+  constructor(
+    private readonly exchangesService: ExchangesService,
+  ) {}
+
+  // Submit a new size exchange request
+  @Post()
+  @Roles(enumRoles.PARENT)
+  create(
+    @CurrentUser('userId') userId: number,
+    @Body() dto: CreateExchangeDto,
+  ) {
+    return this.exchangesService.create(
+      userId,
+      dto,
+    );
+  }
+
+  // Get all exchange requests of the current user
+  @Get()
+  @Roles(enumRoles.PARENT)
+  findAll(
+    @CurrentUser('userId') userId: number,
+  ) {
+    return this.exchangesService.findAll(userId);
+  }
+
+  // Get a specific exchange request
+  @Get(':id')
+  @Roles(enumRoles.PARENT)
+  findOne(
+    @CurrentUser('userId') userId: number,
+    @Param('id', ParseIntPipe) exchangeId: number,
+  ) {
+    return this.exchangesService.findOne(
+      userId,
+      exchangeId,
+    );
+  }
+
+  // Cancel an exchange request
+  @Patch(':id/cancel')
+  @Roles(enumRoles.PARENT)
+  cancel(
+    @CurrentUser('userId') userId: number,
+    @Param('id', ParseIntPipe) exchangeId: number,
+  ) {
+    return this.exchangesService.cancel(
+      userId,
+      exchangeId,
+    );
+  }
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\modules\catalog\catalog.controller.ts ==========
+
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { JwtAuthGuard } from '../../auth/jwt-auth.guard.js';
+import { Roles } from '../../common/decoraters/Roles.decorater.js';
+import { CatalogService } from './catalog.service.js';
+import { CreatePlanDto, UpdatePlanDto } from './dto/plan.dto.js';
+import { BrowseItemsDto } from '../clothing-item/dto/browse-items.dto.js';
+import { RolesGuard } from '../../common/guards/guards.roles.js';
+import { enumRoles } from '../../common/enums/enumRoles.js';
+
+@Controller('catalog')
+export class CatalogController {
+  constructor(private readonly service: CatalogService) {}
+
+  // public
+  @Get('plans')
+  plans() {
+    return this.service.listPlans();
+  }
+
+  @Get('items')
+  items(@Query() query: BrowseItemsDto) {
+    return this.service.browseItems(query);
+  }
+
+  // Admin: Create Plan
+@Post('plans')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(enumRoles.ADMIN)
+createPlan(@Body() dto: CreatePlanDto) {
+  return this.service.createPlan(dto);
+}
+
+// Admin: Update Plan
+@Patch('plans/:id')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(enumRoles.ADMIN)
+updatePlan(
+  @Param('id', ParseIntPipe) id: number,
+  @Body() dto: UpdatePlanDto,
+) {
+  return this.service.updatePlan(id, dto);
+}
+
+// Admin: Deactivate Plan
+@Delete('plans/:id')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(enumRoles.ADMIN)
+deactivate(@Param('id', ParseIntPipe) id: number) {
+  return this.service.deactivatePlan(id);
+}}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\modules\cleaning\cleaning-record.controller.ts ==========
+
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseIntPipe,
+  Post,
+} from '@nestjs/common';
+import { CleaningRecordService } from './cleaning-record.service.js';
+import { CreateCleaningRecordDto } from './dto/create-cleaning-record.dto.js';
+
+@Controller('cleaning-record')
+export class CleaningRecordController {
+  constructor(private readonly service: CleaningRecordService) {}
+  @Post() create(@Body() dto: CreateCleaningRecordDto) {
+    return this.service.create(dto);
+  }
+  @Get() findAll() {
+    return this.service.findAll();
+  }
+  @Get(':id') findOne(@Param('id', ParseIntPipe) id: number) {
+    return this.service.findOne(id);
+  }
+  @Delete(':id') remove(@Param('id', ParseIntPipe) id: number) {
+    return this.service.remove(id);
+  }
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\modules\clothing-item\clothing-item.controller.ts ==========
+
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseIntPipe,
+  Post,
+} from '@nestjs/common';
+import { ClothingItemService } from './clothing-item.service.js';
+import { CreateClothingItemDto } from './dto/create-clothing-item.dto.js';
+
+@Controller('clothing-item')
+export class ClothingItemController {
+  constructor(private readonly service: ClothingItemService) {}
+  @Post() create(@Body() dto: CreateClothingItemDto) {
+    return this.service.create(dto);
+  }
+  @Get() findAll() {
+    return this.service.findAll();
+  }
+  @Get(':id') findOne(@Param('id', ParseIntPipe) id: number) {
+    return this.service.findOne(id);
+  }
+  @Delete(':id') remove(@Param('id', ParseIntPipe) id: number) {
+    return this.service.remove(id);
+  }
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\modules\rentals\rentals.controller.ts ==========
+
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { JwtAuthGuard } from '../../auth/jwt-auth.guard.js';
+import { RolesGuard } from '../../common/guards/guards.roles.js';
+import { RentalsService } from './rentals.service.js';
+import { CreateRentalDto, RentalQueryDto } from './dto/rental.dto.js';
+import { CurrentUser } from '../../common/decoraters/user.decorater.js';
+import { enumRoles } from '../../common/enums/enumRoles.js';
+import { Roles } from '../../common/decoraters/Roles.decorater.js';
+import type { AuthenticatedUser } from '../../auth/jwt.strategy.js';
+@Controller('rentals')
+@UseGuards(JwtAuthGuard, RolesGuard)
+export class RentalsController {
+  constructor(private readonly service: RentalsService) {}
+
+  // parent: ownership is enforced inside the service (userId from the token)
+  @Post()
+  create(@Body() dto: CreateRentalDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.service.create(dto, user);
+  }
+
+  @Get('mine')
+  mine(@Query() query: RentalQueryDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.service.findMine(user, query);
+  }
+
+  @Patch(':id/cancel')
+  cancel(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.service.cancel(id, user);
+  }
+
+  // admin only
+  @Get()
+  @Roles(enumRoles.ADMIN)
+  findAll(@Query() query: RentalQueryDto) {
+    return this.service.findAll(query);
+  }
+
+  @Patch(':id/activate')
+  @Roles(enumRoles.ADMIN)
+  activate(@Param('id', ParseIntPipe) id: number) {
+    return this.service.activate(id);
+  }
+
+  @Patch(':id/return')
+  @Roles(enumRoles.ADMIN)
+  returnRental(@Param('id', ParseIntPipe) id: number) {
+    return this.service.returnRental(id);
+  }
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\modules\trade-in\trade-in.controller.ts ==========
+
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseIntPipe,
+  Post,
+} from '@nestjs/common';
+import { TradeInService } from './trade-in.service.js';
+import { CreateTradeInDto } from './dto/create-trade-in.dto.js';
+
+@Controller('trade-in')
+export class TradeInController {
+  constructor(private readonly service: TradeInService) {}
+  @Post() create(@Body() dto: CreateTradeInDto) {
+    return this.service.create(dto);
+  }
+  @Get() findAll() {
+    return this.service.findAll();
+  }
+  @Get(':id') findOne(@Param('id', ParseIntPipe) id: number) {
+    return this.service.findOne(id);
+  }
+  @Delete(':id') remove(@Param('id', ParseIntPipe) id: number) {
+    return this.service.remove(id);
+  }
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\payments\payments.controller.ts ==========
+
+import {
+  Body,
+  Controller,
+  Param,
+  ParseIntPipe,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+
+import type { Request } from 'express';
+
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import type { AuthenticatedUser } from '../auth/jwt.strategy.js';
+
+import { PaymentsService } from './payments.service.js';
+import { CreateMockTopUpDto } from './dto/create-mock-top-up.dto..js';
+
+type AuthenticatedRequest = Request & {
+  user: AuthenticatedUser;
+};
+
+@Controller('payments')
+@UseGuards(JwtAuthGuard)
+export class PaymentsController {
+  constructor(
+    private readonly paymentsService: PaymentsService,
+  ) {}
+
+  // POST /api/payments/mock/top-up
+  @Post('mock/top-up')
+  createMockTopUp(
+    @Req() request: AuthenticatedRequest,
+    @Body() dto: CreateMockTopUpDto,
+  ) {
+    return this.paymentsService.createMockTopUp(
+      request.user.userId,
+      dto,
+    );
+  }
+
+  // POST /api/payments/:id/mock-confirm
+  @Post(':id/mock-confirm')
+  confirmMockTopUp(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.paymentsService.confirmMockTopUp(
+      request.user.userId,
+      id,
+    );
+  }
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\shipping\shipping.controller.ts ==========
+
+import {
+  Controller,
+  Get,
+  Patch,
+  Post,
+  Param,
+  ParseIntPipe,
+  UseGuards,
+} from '@nestjs/common';
+import { ShippingService } from './shipping.service.js';
+import { Roles } from '../common/decoraters/Roles.decorater.js';
+import { enumRoles } from '../common/enums/enumRoles.js';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { RolesGuard } from '../common/guards/guards.roles.js';
+import { CurrentUser } from '../common/decoraters/user.decorater.js';
+
+@Controller('shipping')
+@UseGuards(JwtAuthGuard, RolesGuard)
+export class ShippingController {
+  constructor(
+    private readonly shippingService: ShippingService,
+  ) {}
+
+  @Get('boxes/:boxId')
+  @Roles(enumRoles.PARENT)
+  getBoxShippingStatus(
+    @CurrentUser('userId') userId: number,
+    @Param('boxId', ParseIntPipe) boxId: number,
+  ) {
+    return this.shippingService.getBoxShippingStatus(
+      userId,
+      boxId,
+    );
+  }
+
+  @Patch('boxes/:boxId/ship')
+@Roles(enumRoles.ADMIN)
+shipBox(
+  @Param('boxId', ParseIntPipe) boxId: number,
+) {
+  return this.shippingService.shipBox(boxId);
+}
+
+  @Post('boxes/:boxId/request-pickup')
+  @Roles(enumRoles.PARENT)
+  requestPickup(
+    @CurrentUser('userId') userId: number,
+    @Param('boxId', ParseIntPipe) boxId: number,
+  ) {
+    return this.shippingService.requestPickup(
+      userId,
+      boxId,
+    );
+  }
+
+  @Patch('boxes/:boxId/return')
+@Roles(enumRoles.ADMIN)
+returnBox(
+  @Param('boxId', ParseIntPipe) boxId: number,
+) {
+  return this.shippingService.returnBox(boxId);
+}}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\subscriptions\subscriptions.controller.ts ==========
+
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Req,
+  UseGuards,
+  Query,
+} from '@nestjs/common';
+import type { Request } from 'express';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { CreateSubscriptionDto } from './dto/create-subscription.dto.js';
+import { SubscriptionsService } from './subscriptions.service.js';
+import { AuthenticatedUser } from '../auth/jwt.strategy.js';
+import { SubscriptionsQueryDto } from './dto/subscriptions-query.dto.js';
+type AuthenticatedRequest = Request & {
+  user: AuthenticatedUser;
+};
+
+@Controller('subscriptions')
+@UseGuards(JwtAuthGuard)
+export class SubscriptionsController {
+  constructor(
+    private readonly subscriptionsService: SubscriptionsService,
+  ) {}
+
+  @Get('plans')
+  getPlans() {
+    return this.subscriptionsService.getPlans();
+  }
+
+  @Post()
+  create(
+    @Req() request: AuthenticatedRequest,
+    @Body() dto: CreateSubscriptionDto,
+  ) {
+    return this.subscriptionsService.create(
+      request.user.userId,
+      dto,
+    );
+  }
+@Get()
+findAll(
+  @Req() request: AuthenticatedRequest,
+  @Query() query: SubscriptionsQueryDto,
+) {
+  return this.subscriptionsService.findAll(
+    request.user.userId,
+    query,
+  );
+}
+
+  @Get(':id')
+  findOne(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.subscriptionsService.findOne(
+      request.user.userId,
+      id,
+    );
+  }
+
+  @Patch(':id/pause')
+  pause(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.subscriptionsService.pause(
+      request.user.userId,
+      id,
+    );
+  }
+
+  @Patch(':id/resume')
+  resume(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.subscriptionsService.resume(
+      request.user.userId,
+      id,
+    );
+  }
+
+  @Patch(':id/cancel')
+  cancel(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.subscriptionsService.cancel(
+      request.user.userId,
+      id,
+    );
+  }
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\user\user.controller.ts ==========
+
+import {
+  Body,
+  Controller,
+  Get,
+  Patch,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import type { Request } from 'express';
+import { UpdateUserDto } from './dto/update-user.dto.js';
+import { ChangePasswordDto } from './dto/change-password.dto.js';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { AuthenticatedUser } from '../auth/jwt.strategy.js';
+import { UsersService } from './user.service.js';
+type AuthenticatedRequest = Request & {
+  user: AuthenticatedUser;
+};
+@Controller('users')
+@UseGuards(JwtAuthGuard)
+export class UsersController {
+  constructor(
+    private readonly usersService: UsersService,
+  ) {}
+
+  // GET /api/users/me
+  @Get('me')
+  getMe(
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.usersService.getMe(
+      request.user.userId,
+    );
+  }
+
+  // PATCH /api/users/me
+  @Patch('me')
+  updateMe(
+    @Req() request: AuthenticatedRequest,
+    @Body() dto: UpdateUserDto,
+  ) {
+    return this.usersService.updateMe(
+      request.user.userId,
+      dto,
+    );
+  }
+
+  // PATCH /api/users/me/password
+  @Patch('me/password')
+  changePassword(
+    @Req() request: AuthenticatedRequest,
+    @Body() dto: ChangePasswordDto,
+  ) {
+    return this.usersService.changePassword(
+      request.user.userId,
+      dto,
+    );
+  }
+
+  // GET /api/users/me/wallet
+  @Get('me/wallet')
+  getWalletBalance(
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.usersService.getWalletBalance(
+      request.user.userId,
+    );
+  }
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\wallet\wallet.controller.ts ==========
+
+import {
+  Controller,
+  Get,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+
+import type { Request } from 'express';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import type { AuthenticatedUser } from '../auth/jwt.strategy.js';
+
+import { WalletService } from './wallet.service.js';
+import { WalletTransactionsQueryDto } from './dto/wallet-transactions-query.dto.js';
+
+type AuthenticatedRequest = Request & {
+  user: AuthenticatedUser;
+};
+
+@Controller('wallet')
+@UseGuards(JwtAuthGuard)
+export class WalletController {
+  constructor(
+    private readonly walletService: WalletService,
+  ) {}
+
+  // GET /api/wallet/transactions
+  @Get('transactions')
+  getTransactions(
+    @Req() request: AuthenticatedRequest,
+    @Query() query: WalletTransactionsQueryDto,
+  ) {
+    return this.walletService.getTransactions(
+      request.user.userId,
+      query,
+    );
+  }
+}

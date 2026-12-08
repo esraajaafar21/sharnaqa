@@ -1,5 +1,5 @@
+
 import {
-  Body,
   Controller,
   Get,
   Param,
@@ -10,49 +10,37 @@ import {
   UseGuards,
   Query,
 } from '@nestjs/common';
+
 import type { Request } from 'express';
+
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
-import { CreateSubscriptionDto } from './dto/create-subscription.dto.js';
 import { SubscriptionsService } from './subscriptions.service.js';
 import { AuthenticatedUser } from '../auth/jwt.strategy.js';
 import { SubscriptionsQueryDto } from './dto/subscriptions-query.dto.js';
+
 type AuthenticatedRequest = Request & {
   user: AuthenticatedUser;
 };
 
 @Controller('subscriptions')
-@UseGuards(JwtAuthGuard)
 export class SubscriptionsController {
   constructor(
     private readonly subscriptionsService: SubscriptionsService,
   ) {}
 
-  @Get('plans')
-  getPlans() {
-    return this.subscriptionsService.getPlans();
-  }
-
-  @Post()
-  create(
+  @UseGuards(JwtAuthGuard)
+  @Get()
+  findAll(
     @Req() request: AuthenticatedRequest,
-    @Body() dto: CreateSubscriptionDto,
+    @Query() query: SubscriptionsQueryDto,
   ) {
-    return this.subscriptionsService.create(
+    return this.subscriptionsService.findAll(
       request.user.userId,
-      dto,
+      query,
     );
   }
-@Get()
-findAll(
-  @Req() request: AuthenticatedRequest,
-  @Query() query: SubscriptionsQueryDto,
-) {
-  return this.subscriptionsService.findAll(
-    request.user.userId,
-    query,
-  );
-}
 
+  @UseGuards(JwtAuthGuard)
   @Get(':id')
   findOne(
     @Req() request: AuthenticatedRequest,
@@ -64,6 +52,25 @@ findAll(
     );
   }
 
+  // ==================== PAY MONTHLY PAYMENT ====================
+
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/monthly-payments/:paymentId/pay')
+  payMonthlyPayment(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('paymentId', ParseIntPipe) paymentId: number,
+  ) {
+    return this.subscriptionsService.payMonthlyPayment(
+      request.user.userId,
+      id,
+      paymentId,
+    );
+  }
+
+  // ==================== PAUSE ====================
+
+  @UseGuards(JwtAuthGuard)
   @Patch(':id/pause')
   pause(
     @Req() request: AuthenticatedRequest,
@@ -75,6 +82,9 @@ findAll(
     );
   }
 
+  // ==================== RESUME ====================
+
+  @UseGuards(JwtAuthGuard)
   @Patch(':id/resume')
   resume(
     @Req() request: AuthenticatedRequest,
@@ -86,6 +96,9 @@ findAll(
     );
   }
 
+  // ==================== CANCEL ====================
+
+  @UseGuards(JwtAuthGuard)
   @Patch(':id/cancel')
   cancel(
     @Req() request: AuthenticatedRequest,

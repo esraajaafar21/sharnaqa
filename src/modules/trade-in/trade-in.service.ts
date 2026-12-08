@@ -16,6 +16,7 @@ import {
   TradeInStatus,
   WalletTransactionType,
   ReferenceType,
+  ClothingStatus,
 } from '../../generated/prisma/enums.js';
 
 import type { AuthenticatedUser } from '../../auth/jwt.strategy.js';
@@ -52,11 +53,22 @@ export class TradeInService {
       );
     }
 
+    // New requests must always include size and condition.
+    if (!dto.size || !dto.condition) {
+      await this.deleteUploadedFiles(files);
+
+      throw new BadRequestException(
+        'Trade-in size and condition are required',
+      );
+    }
+
     try {
       return await this.prisma.tradeIn.create({
         data: {
           userId: user.userId,
           description: dto.description,
+          size: dto.size,
+          condition: dto.condition,
           status: TradeInStatus.PENDING,
           images: {
             create: files.map((file) => ({
@@ -87,6 +99,11 @@ export class TradeInService {
       },
       include: {
         images: true,
+        clothingItems: {
+          include: {
+            images: true,
+          },
+        },
       },
       orderBy: {
         createdAt: 'desc',
@@ -108,6 +125,11 @@ export class TradeInService {
           },
         },
         images: true,
+        clothingItems: {
+          include: {
+            images: true,
+          },
+        },
       },
     });
   }
@@ -118,11 +140,11 @@ export class TradeInService {
   ) {
     return this.prisma.$transaction(async (tx) => {
       const request = await tx.tradeIn.findUnique({
-        where: { id },
-        select: {
-          id: true,
-          userId: true,
-          status: true,
+        where: {
+          id,
+        },
+        include: {
+          images: true,
         },
       });
 
@@ -138,7 +160,14 @@ export class TradeInService {
         );
       }
 
-      // Only one request can change PENDING to APPROVED.
+      // Old records may have null size or condition.
+      // They must be completed before approval.
+      if (!request.size || !request.condition) {
+        throw new BadRequestException(
+          'This trade-in request is missing size or condition. Complete its data before approval',
+        );
+      }
+
       const updated = await tx.tradeIn.updateMany({
         where: {
           id,
@@ -155,6 +184,30 @@ export class TradeInService {
           'This trade-in request has already been processed',
         );
       }
+
+      // Create the clothing item in the catalog.
+      const clothingItem = await tx.clothingItem.create({
+        data: {
+          name: dto.name,
+          category: dto.category,
+          size: request.size,
+          condition: request.condition,
+          salePrice: dto.salePrice,
+          rentPrice: dto.rentPrice,
+          status: ClothingStatus.AVAILABLE,
+          sourceTradeInId: request.id,
+
+          // Copy trade-in images to the catalog item.
+          images: {
+            create: request.images.map((image) => ({
+              imageUrl: image.imageUrl,
+            })),
+          },
+        },
+        include: {
+          images: true,
+        },
+      });
 
       // Add the approved amount to the parent's wallet.
       await tx.user.update({
@@ -175,14 +228,21 @@ export class TradeInService {
           amount: dto.creditValue,
           type: WalletTransactionType.CREDIT,
           refType: ReferenceType.TRADE_IN,
-          refId: id,
+          refId: request.id,
         },
       });
 
       return tx.tradeIn.findUnique({
-        where: { id },
+        where: {
+          id,
+        },
         include: {
           images: true,
+          clothingItems: {
+            include: {
+              images: true,
+            },
+          },
           user: {
             select: {
               id: true,
@@ -199,7 +259,9 @@ export class TradeInService {
   async reject(id: number) {
     return this.prisma.$transaction(async (tx) => {
       const request = await tx.tradeIn.findUnique({
-        where: { id },
+        where: {
+          id,
+        },
         select: {
           id: true,
           status: true,
@@ -235,7 +297,9 @@ export class TradeInService {
       }
 
       return tx.tradeIn.findUnique({
-        where: { id },
+        where: {
+          id,
+        },
         include: {
           images: true,
         },
@@ -248,9 +312,16 @@ export class TradeInService {
     user: AuthenticatedUser,
   ) {
     const record = await this.prisma.tradeIn.findUnique({
-      where: { id },
+      where: {
+        id,
+      },
       include: {
         images: true,
+        clothingItems: {
+          include: {
+            images: true,
+          },
+        },
       },
     });
 
@@ -274,7 +345,9 @@ export class TradeInService {
 
   async remove(id: number) {
     const record = await this.prisma.tradeIn.findUnique({
-      where: { id },
+      where: {
+        id,
+      },
       include: {
         images: true,
       },
@@ -287,7 +360,9 @@ export class TradeInService {
     }
 
     await this.prisma.tradeIn.delete({
-      where: { id },
+      where: {
+        id,
+      },
     });
 
     await Promise.all(

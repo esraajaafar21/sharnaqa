@@ -1,5 +1,5 @@
-
 import {
+  Body,
   Controller,
   Get,
   Patch,
@@ -8,14 +8,13 @@ import {
   ParseIntPipe,
   UseGuards,
 } from '@nestjs/common';
-
 import { ShippingService } from './shipping.service.js';
-
 import { Roles } from '../common/decoraters/Roles.decorater.js';
 import { enumRoles } from '../common/enums/enumRoles.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../common/guards/guards.roles.js';
 import { CurrentUser } from '../common/decoraters/user.decorater.js';
+import { SchedulePickupDto } from './dto/schedule-pickup.dto.js';
 
 @Controller('shipping')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -24,7 +23,7 @@ export class ShippingController {
     private readonly shippingService: ShippingService,
   ) {}
 
-  // Parent: view shipping status of their own box.
+  // Parent: View shipping status of their own box.
   @Get('boxes/:boxId')
   @Roles(enumRoles.PARENT)
   getBoxShippingStatus(
@@ -37,7 +36,7 @@ export class ShippingController {
     );
   }
 
-  // Admin: ship a prepared box.
+  // Admin: Ship a prepared box.
   @Patch('boxes/:boxId/ship')
   @Roles(enumRoles.ADMIN)
   shipBox(
@@ -46,7 +45,9 @@ export class ShippingController {
     return this.shippingService.shipBox(boxId);
   }
 
-  // Parent: request pickup of their delivered box.
+
+
+  // Parent: Request pickup.
   @Post('boxes/:boxId/request-pickup')
   @Roles(enumRoles.PARENT)
   requestPickup(
@@ -59,7 +60,36 @@ export class ShippingController {
     );
   }
 
-  // Admin: confirm box return.
+  // Admin: View all pickup requests.
+  @Get('pickup-requests')
+  @Roles(enumRoles.ADMIN)
+  getPickupRequests() {
+    return this.shippingService.getPickupRequests();
+  }
+
+  // Admin: Schedule pickup.
+  @Patch('pickup-requests/:requestId/schedule')
+  @Roles(enumRoles.ADMIN)
+  schedulePickup(
+    @Param('requestId', ParseIntPipe) requestId: number,
+    @Body() dto: SchedulePickupDto,
+  ) {
+    return this.shippingService.schedulePickup(
+      requestId,
+      dto,
+    );
+  }
+
+  // Admin: Cancel pickup request.
+  @Patch('pickup-requests/:requestId/cancel')
+  @Roles(enumRoles.ADMIN)
+  cancelPickup(
+    @Param('requestId', ParseIntPipe) requestId: number,
+  ) {
+    return this.shippingService.cancelPickup(requestId);
+  }
+
+  // Admin: Confirm box return.
   @Patch('boxes/:boxId/return')
   @Roles(enumRoles.ADMIN)
   returnBox(
@@ -67,4 +97,10 @@ export class ShippingController {
   ) {
     return this.shippingService.returnBox(boxId);
   }
+  // Admin: View all clothing boxes.
+@Get('boxes')
+@Roles(enumRoles.ADMIN)
+getAllBoxes() {
+  return this.shippingService.getAllBoxes();
+}
 }

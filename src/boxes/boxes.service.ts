@@ -5,6 +5,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 
+import { Prisma } from '../generated/prisma/client.js';
 import { BoxesQueryDto } from './dto/boxes-query.dto.js';
 import { CreateBoxDto } from './dto/create-box.dto.js';
 import { UpdateBoxItemsDto } from './dto/update-box.dto.js';
@@ -12,11 +13,21 @@ import { PrismaService } from '../prisma/prismaService.js';
 
 @Injectable()
 export class BoxesService {
-  constructor(
-    private readonly prisma: PrismaService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
-  // Create a new clothing box (Admin)
+  private getTodayDate() {
+    const now = new Date();
+
+    return new Date(
+      Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate(),
+      ),
+    );
+  }
+
+  // Create a new monthly clothing box (Admin).
   async createBox(dto: CreateBoxDto) {
     if (
       new Set(dto.clothingItemIds).size !==
@@ -27,111 +38,209 @@ export class BoxesService {
       );
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      // Check subscription
-      const subscription =
-        await tx.subscription.findUnique({
-          where: {
-            id: dto.subscriptionId,
-          },
-          select: {
-            id: true,
-            status: true,
-            plan: {
-              select: {
-                itemsCount: true,
+    return this.prisma.$transaction(
+      async (tx) => {
+        const subscription =
+          await tx.subscription.findUnique({
+            where: {
+              id: dto.subscriptionId,
+            },
+            select: {
+              id: true,
+              status: true,
+              startDate: true,
+              endDate: true,
+              plan: {
+                select: {
+                  itemsCount: true,
+                  durationMonths: true,
+                },
+              },
+              monthlyPayments: {
+                select: {
+                  cycleNumber: true,
+                  status: true,
+                  dueAt: true,
+                },
+                orderBy: {
+                  cycleNumber: 'asc',
+                },
+              },
+              clothingBoxes: {
+                orderBy: {
+                  cycleNumber: 'desc',
+                },
+                take: 1,
+                select: {
+                  id: true,
+                  cycleNumber: true,
+                  status: true,
+                },
               },
             },
-          },
-        });
+          });
 
-      if (!subscription) {
-        throw new NotFoundException(
-          'Subscription not found',
-        );
-      }
+        if (!subscription) {
+          throw new NotFoundException(
+            'Subscription not found',
+          );
+        }
 
-      if (subscription.status !== 'ACTIVE') {
-        throw new BadRequestException(
-          'Subscription is not active',
-        );
-      }
+        if (subscription.status !== 'ACTIVE') {
+          throw new BadRequestException(
+            'Subscription is not active',
+          );
+        }
 
-      // Check plan item limit
-      if (
-        dto.clothingItemIds.length >
-        subscription.plan.itemsCount
-      ) {
-        throw new BadRequestException(
-          'Number of clothing items exceeds the subscription plan limit',
-        );
-      }
+        // Do not create boxes after subscription expiration.
+        if (this.getTodayDate() >= subscription.endDate) {
+          throw new BadRequestException(
+            'Subscription has expired. No more boxes can be created',
+          );
+        }
 
-      // Check clothing items
-      const items = await tx.clothingItem.findMany({
-        where: {
-          id: {
-            in: dto.clothingItemIds,
-          },
-          status: 'AVAILABLE',
-        },
-        select: {
-          id: true,
-        },
-      });
+        const allowedCycles =
+          subscription.plan.durationMonths;
 
-      if (items.length !== dto.clothingItemIds.length) {
-        throw new BadRequestException(
-          'Some clothing items do not exist or are not available',
-        );
-      }
+        if (
+          ![6, 12, 24].includes(allowedCycles)
+        ) {
+          throw new BadRequestException(
+            'Invalid subscription duration',
+          );
+        }
 
-      // Reserve clothing items
-      const updatedItems =
-        await tx.clothingItem.updateMany({
+        const previousBox =
+          subscription.clothingBoxes[0];
+
+        const nextCycleNumber = previousBox
+          ? previousBox.cycleNumber + 1
+          : 1;
+
+        // Do not exceed the plan duration.
+        if (nextCycleNumber > allowedCycles) {
+          throw new BadRequestException(
+            'All monthly subscription boxes have already been created',
+          );
+        }
+
+        // The previous box must be returned first.
+        if (
+          previousBox &&
+          previousBox.status !== 'RETURNED'
+        ) {
+          throw new BadRequestException(
+            'The previous box must be returned before creating the next box',
+          );
+        }
+
+        // Check that this month's payment exists.
+        const monthlyPayment =
+          subscription.monthlyPayments.find(
+            (payment) =>
+              payment.cycleNumber === nextCycleNumber,
+          );
+
+        if (!monthlyPayment) {
+          throw new BadRequestException(
+            'Monthly payment record not found for this cycle',
+          );
+        }
+
+        // The monthly payment must be paid before preparing the box.
+        if (monthlyPayment.status !== 'PAID') {
+          throw new BadRequestException(
+            'The monthly subscription payment must be completed before creating this box',
+          );
+        }
+
+        // Check plan item limit.
+        if (
+          dto.clothingItemIds.length >
+          subscription.plan.itemsCount
+        ) {
+          throw new BadRequestException(
+            'Number of clothing items exceeds the subscription plan limit',
+          );
+        }
+
+        // Check clothing items availability.
+        const items = await tx.clothingItem.findMany({
           where: {
             id: {
               in: dto.clothingItemIds,
             },
             status: 'AVAILABLE',
           },
-          data: {
-            status: 'IN_BOX',
+          select: {
+            id: true,
           },
         });
 
-      if (
-        updatedItems.count !==
-        dto.clothingItemIds.length
-      ) {
-        throw new BadRequestException(
-          'Some clothing items are no longer available',
-        );
-      }
+        if (
+          items.length !== dto.clothingItemIds.length
+        ) {
+          throw new BadRequestException(
+            'Some clothing items do not exist or are not available',
+          );
+        }
 
-      // Create box
-      return tx.clothingBox.create({
-        data: {
-          subscriptionId: dto.subscriptionId,
-          boxItems: {
-            create: dto.clothingItemIds.map((id) => ({
-              clothingItemId: id,
-            })),
-          },
-        },
-        include: {
-          boxItems: {
-            include: {
-              clothingItem: true,
+        // Reserve clothing items.
+        const updatedItems =
+          await tx.clothingItem.updateMany({
+            where: {
+              id: {
+                in: dto.clothingItemIds,
+              },
+              status: 'AVAILABLE',
+            },
+            data: {
+              status: 'IN_BOX',
+            },
+          });
+
+        if (
+          updatedItems.count !==
+          dto.clothingItemIds.length
+        ) {
+          throw new BadRequestException(
+            'Some clothing items are no longer available',
+          );
+        }
+
+        // Create the next monthly box.
+        return tx.clothingBox.create({
+          data: {
+            subscriptionId: dto.subscriptionId,
+            cycleNumber: nextCycleNumber,
+            boxItems: {
+              create: dto.clothingItemIds.map((id) => ({
+                clothingItemId: id,
+              })),
             },
           },
-        },
-      });
-    });
+          include: {
+            boxItems: {
+              include: {
+                clothingItem: true,
+              },
+            },
+            subscription: true,
+          },
+        });
+      },
+      {
+        isolationLevel:
+          Prisma.TransactionIsolationLevel.Serializable,
+      },
+    );
   }
 
-  // Get all boxes belonging to the parent
-  async findAll(userId: number, dto: BoxesQueryDto) {
+  // Get all boxes belonging to the parent.
+  async findAll(
+    userId: number,
+    dto: BoxesQueryDto,
+  ) {
     const page = dto.page ?? 1;
     const limit = dto.limit ?? 10;
 
@@ -146,27 +255,33 @@ export class BoxesService {
       }),
     };
 
-    const [boxes, total] = await this.prisma.$transaction([
-      this.prisma.clothingBox.findMany({
-        where,
-        include: {
-          boxItems: {
-            include: {
-              clothingItem: true,
+    const [boxes, total] =
+      await this.prisma.$transaction([
+        this.prisma.clothingBox.findMany({
+          where,
+          include: {
+            boxItems: {
+              include: {
+                clothingItem: true,
+              },
             },
           },
-        },
-        orderBy: {
-          createdAt: 'desc',
-        },
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
+          orderBy: [
+            {
+              createdAt: 'desc',
+            },
+            {
+              cycleNumber: 'desc',
+            },
+          ],
+          skip: (page - 1) * limit,
+          take: limit,
+        }),
 
-      this.prisma.clothingBox.count({
-        where,
-      }),
-    ]);
+        this.prisma.clothingBox.count({
+          where,
+        }),
+      ]);
 
     return {
       data: boxes,
@@ -179,36 +294,39 @@ export class BoxesService {
     };
   }
 
-  // Get a specific box belonging to the parent
-  async findOne(userId: number, boxId: number) {
-    const box = await this.prisma.clothingBox.findFirst({
-      where: {
-        id: boxId,
-        subscription: {
-          is: {
-            userId,
+  // Get a specific box belonging to the parent.
+  async findOne(
+    userId: number,
+    boxId: number,
+  ) {
+    const box =
+      await this.prisma.clothingBox.findFirst({
+        where: {
+          id: boxId,
+          subscription: {
+            is: {
+              userId,
+            },
           },
         },
-      },
-      include: {
-        boxItems: {
-          include: {
-            clothingItem: true,
+        include: {
+          boxItems: {
+            include: {
+              clothingItem: true,
+            },
           },
+          subscription: true,
         },
-      },
-    });
+      });
 
     if (!box) {
-      throw new NotFoundException(
-        'Box not found',
-      );
+      throw new NotFoundException('Box not found');
     }
 
     return box;
   }
 
-  // Update box items before shipping (Parent)
+  // Update box items before shipping (Parent).
   async updateItems(
     userId: number,
     boxId: number,
@@ -224,7 +342,6 @@ export class BoxesService {
     }
 
     return this.prisma.$transaction(async (tx) => {
-      // Find box and check ownership
       const box = await tx.clothingBox.findFirst({
         where: {
           id: boxId,
@@ -253,9 +370,7 @@ export class BoxesService {
       });
 
       if (!box) {
-        throw new NotFoundException(
-          'Box not found',
-        );
+        throw new NotFoundException('Box not found');
       }
 
       if (box.status !== 'PREPARING') {
@@ -264,7 +379,6 @@ export class BoxesService {
         );
       }
 
-      // Check plan item limit
       if (
         dto.clothingItemIds.length >
         box.subscription.plan.itemsCount
@@ -286,7 +400,6 @@ export class BoxesService {
         (id) => !oldIds.includes(id),
       );
 
-      // Check newly added items
       if (addedIds.length > 0) {
         const availableItems =
           await tx.clothingItem.findMany({
@@ -301,14 +414,15 @@ export class BoxesService {
             },
           });
 
-        if (availableItems.length !== addedIds.length) {
+        if (
+          availableItems.length !== addedIds.length
+        ) {
           throw new BadRequestException(
             'Some new clothing items are not available',
           );
         }
       }
 
-      // Release removed items
       if (removedIds.length > 0) {
         const releasedItems =
           await tx.clothingItem.updateMany({
@@ -323,14 +437,15 @@ export class BoxesService {
             },
           });
 
-        if (releasedItems.count !== removedIds.length) {
+        if (
+          releasedItems.count !== removedIds.length
+        ) {
           throw new BadRequestException(
             'Could not release some removed clothing items',
           );
         }
       }
 
-      // Reserve newly added items
       if (addedIds.length > 0) {
         const reservedItems =
           await tx.clothingItem.updateMany({
@@ -345,26 +460,29 @@ export class BoxesService {
             },
           });
 
-        if (reservedItems.count !== addedIds.length) {
+        if (
+          reservedItems.count !== addedIds.length
+        ) {
           throw new BadRequestException(
             'Some clothing items are no longer available',
           );
         }
       }
 
-      // Replace old box items with new items
       await tx.boxItem.deleteMany({
         where: {
           boxId,
         },
       });
 
-      await tx.boxItem.createMany({
-        data: dto.clothingItemIds.map((id) => ({
-          boxId,
-          clothingItemId: id,
-        })),
-      });
+      if (dto.clothingItemIds.length > 0) {
+        await tx.boxItem.createMany({
+          data: dto.clothingItemIds.map((id) => ({
+            boxId,
+            clothingItemId: id,
+          })),
+        });
+      }
 
       return tx.clothingBox.findUnique({
         where: {
@@ -381,35 +499,11 @@ export class BoxesService {
     });
   }
 
-  // Parent confirms receipt of the box
-  async confirmReceipt(userId: number, boxId: number) {
-    const box = await this.prisma.clothingBox.findFirst({
-      where: {
-        id: boxId,
-        subscription: {
-          is: {
-            userId,
-          },
-        },
-      },
-      select: {
-        id: true,
-        status: true,
-      },
-    });
-
-    if (!box) {
-      throw new NotFoundException(
-        'Box not found',
-      );
-    }
-
-    if (box.status !== 'SHIPPED') {
-      throw new BadRequestException(
-        'Only shipped boxes can be confirmed',
-      );
-    }
-
+  // Parent confirms receipt of the box.
+  async confirmReceipt(
+    userId: number,
+    boxId: number,
+  ) {
     const updatedBox =
       await this.prisma.clothingBox.updateMany({
         where: {
@@ -423,18 +517,45 @@ export class BoxesService {
         },
         data: {
           status: 'DELIVERED',
+          deliveredAt: new Date(),
         },
       });
 
     if (updatedBox.count === 0) {
+      const box =
+        await this.prisma.clothingBox.findFirst({
+          where: {
+            id: boxId,
+            subscription: {
+              is: {
+                userId,
+              },
+            },
+          },
+          select: {
+            id: true,
+          },
+        });
+
+      if (!box) {
+        throw new NotFoundException('Box not found');
+      }
+
       throw new BadRequestException(
-        'Box status has changed. Please try again',
+        'Only shipped boxes can be confirmed',
       );
     }
 
     return this.prisma.clothingBox.findUnique({
       where: {
         id: boxId,
+      },
+      include: {
+        boxItems: {
+          include: {
+            clothingItem: true,
+          },
+        },
       },
     });
   }

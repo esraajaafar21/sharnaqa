@@ -1,0 +1,616 @@
+﻿
+
+========== C:\Users\TARAKJI\sharnaqa\src\auth\dto\login.dto.ts ==========
+
+import {
+  IsNotEmpty,
+  IsString,
+} from 'class-validator';
+
+export class LoginDto {
+  @IsString()
+  @IsNotEmpty()
+  identifier: string;
+
+  @IsString()
+  @IsNotEmpty()
+  password: string;
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\auth\dto\refresh-token.dto.ts ==========
+
+import {
+  IsNotEmpty,
+  IsString,
+} from 'class-validator';
+
+export class RefreshTokenDto {
+  @IsString()
+  @IsNotEmpty()
+  refreshToken: string;
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\auth\dto\register.dto.ts ==========
+
+import {
+  IsEmail,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+
+export class RegisterDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  name: string;
+
+  @IsEmail()
+  @IsNotEmpty()
+  email: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(20)
+  phone: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  address?: string;
+
+  @IsString()
+  @MinLength(8)
+  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$/, {
+    message:
+      'Password must contain at least one uppercase letter, one lowercase letter, and one number',
+  })
+  password: string;
+
+  @IsString()
+  @IsNotEmpty()
+  confirmPassword: string;
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\boxes\dto\boxes-query.dto.ts ==========
+
+import {
+  IsEnum,
+  IsInt,
+  IsOptional,
+  Max,
+  Min,
+} from 'class-validator';
+
+import { Type } from 'class-transformer';
+import { BoxStatus } from '../../generated/prisma/client.js';
+
+export class BoxesQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page: number = 1;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit: number = 10;
+
+  @IsOptional()
+  @IsEnum(BoxStatus)
+  status?: BoxStatus;
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\boxes\dto\create-box.dto.ts ==========
+
+import {
+  ArrayNotEmpty,
+  IsArray,
+  IsInt,
+  IsPositive,
+} from 'class-validator';
+
+export class CreateBoxDto {
+  @IsInt()
+  @IsPositive()
+  subscriptionId: number;
+
+  @IsArray()
+  @ArrayNotEmpty()
+  @IsInt({ each: true })
+  @IsPositive({ each: true })
+  clothingItemIds: number[];
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\boxes\dto\update-box.dto.ts ==========
+
+import {
+  ArrayNotEmpty,
+  IsArray,
+  IsInt,
+  IsPositive,
+} from 'class-validator';
+
+export class UpdateBoxItemsDto {
+  @IsArray()
+  @ArrayNotEmpty()
+  @IsInt({ each: true })
+  @IsPositive({ each: true })
+  clothingItemIds: number[];
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\child\dto\create-child.dto.ts ==========
+
+import {
+  IsDateString,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  MaxLength,
+  Min,
+} from 'class-validator';
+
+import type { Prisma } from '../../generated/prisma/client.js';
+
+export class CreateChildDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  name: string;
+
+  @IsDateString()
+  birthDate: string;
+
+  @IsNumber()
+  @Min(0)
+  height: number;
+
+  @IsOptional()
+stylePrefs?: Prisma.InputJsonValue;
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\child\dto\update-child.dto.ts ==========
+
+import {
+  IsDateString,
+  IsNumber,
+  IsOptional,
+  IsString,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import type { Prisma } from '../../generated/prisma/client.js';
+export class UpdateChildDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  name?: string;
+
+  @IsOptional()
+  @IsDateString()
+  birthDate?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  height?: number;
+
+  @IsOptional()
+stylePrefs?: Prisma.InputJsonValue;}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\common\dto\pagination.dto.ts ==========
+
+import { Type } from 'class-transformer';
+import { IsInt, IsOptional, Max, Min } from 'class-validator';
+
+export class PaginationDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page: number = 1;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit: number = 10;
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\exchanges\dto\create-exchange.dto.ts ==========
+
+import {
+  IsInt,
+  IsNotEmpty,
+  IsPositive,
+  IsString,
+  MaxLength,
+} from 'class-validator';
+
+export class CreateExchangeDto {
+  @IsInt()
+  @IsPositive()
+  subscriptionId: number;
+
+  @IsInt()
+  @IsPositive()
+  oldBoxId: number;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
+  reason: string;
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\exchanges\dto\update-exchange.dto.ts ==========
+
+import { PartialType } from '@nestjs/mapped-types';
+import { CreateExchangeDto } from './create-exchange.dto.js';
+
+export class UpdateExchangeDto extends PartialType(CreateExchangeDto) {}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\modules\catalog\dto\plan.dto.ts ==========
+
+import { PartialType } from '@nestjs/mapped-types';
+import { Type } from 'class-transformer';
+import { IsBoolean, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+
+export class CreatePlanDto {
+  @IsString()
+  @MinLength(2)
+  @MaxLength(100)
+  name: string;
+
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(1)
+  @Max(10000)
+  monthlyPrice: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(30)
+  itemsCount: number;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class UpdatePlanDto extends PartialType(CreatePlanDto) {}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\modules\cleaning\dto\create-cleaning-record.dto.ts ==========
+
+import { IsString, IsInt, IsNumber, IsDate } from 'class-validator';
+import { Type } from 'class-transformer';
+export class CreateCleaningRecordDto {
+  @IsInt() 
+  clothingItemId: number;
+  @IsString()
+  method: string;
+  @IsDate()
+  cleanedAt: Date;
+  @IsString()
+  status: string;
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\modules\clothing-item\dto\browse-items.dto.ts ==========
+
+import { IsOptional, IsString, MaxLength } from 'class-validator';
+import { PaginationDto } from '../../../common/dto/pagination.dto.js';
+
+// Public catalog browsing (only AVAILABLE items are ever returned)
+export class BrowseItemsDto extends PaginationDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  category?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  size?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\modules\clothing-item\dto\create-clothing-item.dto.ts ==========
+
+import { IsString, IsInt, IsNumber } from 'class-validator';
+export class CreateClothingItemDto {
+  @IsString()
+  name: string;
+  @IsString()
+  category: string;
+  @IsString()
+  size: string;
+  @IsString()
+  condition: string;
+  @IsNumber()
+  salePrice: number;
+  @IsNumber()
+  rentPrice: number;
+  @IsString()
+  status: string;
+  @IsInt()
+  sourceTradeInId: number;
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\modules\clothing-item\dto\item-query.dto.ts ==========
+
+import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
+import { ClothingStatus } from '../../../generated/prisma/enums.js';
+import { PaginationDto } from '../../../common/dto/pagination.dto.js';
+
+export class ItemQueryDto extends PaginationDto {
+  @IsOptional()
+  @IsEnum(ClothingStatus)
+  status?: ClothingStatus;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  category?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  size?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\modules\rentals\dto\rental.dto.ts ==========
+
+import { Type } from 'class-transformer';
+import { IsDate, IsEnum, IsInt, IsOptional, Min } from 'class-validator';
+import { PaginationDto } from '../../../common/dto/pagination.dto.js';
+import { RentalStatus } from '../../../generated/prisma/enums.js';
+
+export class CreateRentalDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  clothingItemId: number;
+
+  @Type(() => Date)
+  @IsDate()
+  startDate: Date;
+
+  @Type(() => Date)
+  @IsDate()
+  endDate: Date;
+}
+
+export class RentalQueryDto extends PaginationDto {
+  @IsOptional()
+  @IsEnum(RentalStatus)
+  status?: RentalStatus;
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\modules\trade-in\dto\create-trade-in.dto.ts ==========
+
+import { IsString, IsInt, IsNumber } from 'class-validator';
+export class CreateTradeInDto {
+  @IsInt() 
+  userId: number;
+  @IsString()
+  description: string;
+  @IsNumber() 
+  creditValue: number;
+  @IsString()
+  status: string;
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\shipping\dto\shipping-status.dto.ts ==========
+
+import { BoxStatus } from '../../generated/prisma/client.js';
+
+export class ShippingStatusDto {
+  boxId: number;
+  status: BoxStatus;
+  shippedAt: Date | null;
+  returnedAt: Date | null;
+  address: string | null;
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\subscriptions\dto\create-subscription.dto.ts ==========
+
+import {
+  IsInt,
+  IsNotEmpty,
+  Min,
+} from 'class-validator';
+
+export class CreateSubscriptionDto {
+  @IsInt()
+  @Min(1)
+  childId: number;
+
+  @IsInt()
+  @Min(1)
+  planId: number;
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\subscriptions\dto\subscriptions-query.dto.ts ==========
+
+import {
+  IsEnum,
+  IsInt,
+  IsOptional,
+  Max,
+  Min,
+} from 'class-validator';
+
+import { Type } from 'class-transformer';
+import { SubscriptionStatus } from '../../generated/prisma/client.js';
+
+export class SubscriptionsQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page: number = 1;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit: number = 10;
+
+  @IsOptional()
+  @IsEnum(SubscriptionStatus)
+  status?: SubscriptionStatus;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  childId?: number;
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\subscriptions\dto\update-subscription.dto.ts ==========
+
+import { PartialType } from '@nestjs/mapped-types';
+import { CreateSubscriptionDto } from './create-subscription.dto.js';
+
+export class UpdateSubscriptionDto extends PartialType(CreateSubscriptionDto) {}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\user\dto\change-password.dto.ts ==========
+
+import {
+  IsString,
+  Matches,
+  MinLength,
+} from 'class-validator';
+
+export class ChangePasswordDto {
+  @IsString()
+  @MinLength(8)
+  currentPassword: string;
+
+  @IsString()
+  @MinLength(8)
+  @Matches(
+    /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$/,
+    {
+      message:
+        'Password must contain at least one uppercase letter, one lowercase letter, and one number',
+    },
+  )
+  newPassword: string;
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\user\dto\update-user.dto.ts ==========
+
+import { Transform } from 'class-transformer';
+import {
+  IsOptional,
+  IsString,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+
+export class UpdateUserDto {
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string'
+      ? value.trim()
+      : value,
+  )
+  @IsString()
+  @MinLength(2)
+  @MaxLength(100)
+  name?: string;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string'
+      ? value.trim()
+      : value,
+  )
+  @IsString()
+  @MaxLength(20)
+  phone?: string;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string'
+      ? value.trim()
+      : value,
+  )
+  @IsString()
+  @MaxLength(255)
+  address?: string;
+}
+
+
+========== C:\Users\TARAKJI\sharnaqa\src\wallet\dto\wallet-transactions-query.dto.ts ==========
+
+import {
+  IsEnum,
+  IsInt,
+  IsOptional,
+  Max,
+  Min,
+} from 'class-validator';
+import { Type } from 'class-transformer';
+import { WalletTransactionType } from '../../generated/prisma/client.js';
+
+export class WalletTransactionsQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page: number = 1;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit: number = 10;
+
+  @IsOptional()
+  @IsEnum(WalletTransactionType)
+  type?: WalletTransactionType;
+}
