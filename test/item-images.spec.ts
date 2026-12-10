@@ -95,3 +95,91 @@ describe('ClothingItemService.removeImage', () => {
     expect(prisma.clothingItemImage.delete).not.toHaveBeenCalled();
   });
 });
+
+describe('ClothingItemService.remove', () => {
+  const shared = '/uploads/clothing-item/shared.png';
+  const own = '/uploads/clothing-item/own.png';
+  const tradeIn = '/uploads/trade-in/photo.png';
+
+  const createService = (
+    images: string[],
+    refs: { items?: Record<string, number>; tradeIns?: Record<string, number> },
+  ) => {
+    const countBy =
+      (table: Record<string, number> = {}) =>
+      ({ where }: { where: { imageUrl: string } }) =>
+        Promise.resolve(table[where.imageUrl] ?? 0);
+
+    const prisma = {
+      clothingItem: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 1,
+          images: images.map((imageUrl, index) => ({ id: index + 1, imageUrl })),
+        }),
+        delete: vi.fn().mockResolvedValue({ id: 1 }),
+      },
+      clothingItemImage: { count: vi.fn(countBy(refs.items)) },
+      tradeInImage: { count: vi.fn(countBy(refs.tradeIns)) },
+    };
+
+    return {
+      service: new ClothingItemService(prisma as unknown as PrismaService),
+      prisma,
+    };
+  };
+
+  const unlinked = () =>
+    unlink.mock.calls.map(([path]) => String(path).split(/[\\/]/).pop());
+
+  beforeEach(() => unlink.mockClear());
+
+  it('deletes the item, then only the files nothing else uses', async () => {
+    const { service, prisma } = createService([own, shared], {
+      items: { [shared]: 1 },
+    });
+
+    await expect(service.remove(1)).resolves.toEqual({
+      message: 'Clothing item deleted successfully',
+    });
+    expect(prisma.clothingItem.delete).toHaveBeenCalledWith({
+      where: { id: 1 },
+    });
+    expect(unlinked()).toEqual(['own.png']);
+  });
+
+  it('keeps a file that a trade-in still uses', async () => {
+    const { service } = createService([shared], {
+      tradeIns: { [shared]: 1 },
+    });
+
+    await service.remove(1);
+    expect(unlink).not.toHaveBeenCalled();
+  });
+
+  it('never deletes a trade-in file', async () => {
+    const { service, prisma } = createService([tradeIn], {});
+
+    await service.remove(1);
+    expect(unlink).not.toHaveBeenCalled();
+    expect(prisma.tradeInImage.count).not.toHaveBeenCalled();
+  });
+
+  it('checks a file used twice by the item only once', async () => {
+    const { service, prisma } = createService([own, own], {});
+
+    await service.remove(1);
+    expect(prisma.clothingItemImage.count).toHaveBeenCalledTimes(1);
+    expect(unlinked()).toEqual(['own.png']);
+  });
+
+  it('returns 404 and deletes nothing for an unknown item', async () => {
+    const { service, prisma } = createService([], {});
+    prisma.clothingItem.findUnique.mockResolvedValue(null);
+
+    await expect(service.remove(99)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(prisma.clothingItem.delete).not.toHaveBeenCalled();
+    expect(unlink).not.toHaveBeenCalled();
+  });
+});

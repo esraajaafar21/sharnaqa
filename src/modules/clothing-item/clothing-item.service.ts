@@ -140,26 +140,30 @@ export class ClothingItemService {
       where: { id: image.id },
     });
 
-    // The seed and trade-in approval can point several rows at one
-    // file, so the file goes only when nothing else uses it.
-    const filePath = itemImageFilePath(image.imageUrl);
-
-    if (filePath) {
-      const [itemImages, tradeInImages] = await Promise.all([
-        this.prisma.clothingItemImage.count({
-          where: { imageUrl: image.imageUrl },
-        }),
-        this.prisma.tradeInImage.count({
-          where: { imageUrl: image.imageUrl },
-        }),
-      ]);
-
-      if (itemImages === 0 && tradeInImages === 0) {
-        await unlink(filePath).catch(() => undefined);
-      }
-    }
+    await this.deleteImageFileIfUnused(image.imageUrl);
 
     return this.findOne(id);
+  }
+
+  // Call after the image rows are gone. The seed and trade-in approval
+  // can point several rows at one file, so the file goes only when no
+  // other item image or trade-in image uses it. Trade-in files are
+  // never deleted from here.
+  private async deleteImageFileIfUnused(imageUrl: string) {
+    const filePath = itemImageFilePath(imageUrl);
+
+    if (!filePath) {
+      return;
+    }
+
+    const [itemImages, tradeInImages] = await Promise.all([
+      this.prisma.clothingItemImage.count({ where: { imageUrl } }),
+      this.prisma.tradeInImage.count({ where: { imageUrl } }),
+    ]);
+
+    if (itemImages === 0 && tradeInImages === 0) {
+      await unlink(filePath).catch(() => undefined);
+    }
   }
 
   async findAll(query: ItemQueryDto) {
@@ -218,22 +222,16 @@ export class ClothingItemService {
   async remove(id: number) {
     const record = await this.findOne(id);
 
+    // The image rows go with the item (cascade).
     await this.prisma.clothingItem.delete({
       where: { id },
     });
 
-    await Promise.allSettled(
-      record.images.map((image) =>
-        unlink(
-          join(
-            process.cwd(),
-            'uploads',
-            'clothing-item',
-            basename(image.imageUrl),
-          ),
-        ),
-      ),
-    );
+    const imageUrls = new Set(record.images.map((image) => image.imageUrl));
+
+    for (const imageUrl of imageUrls) {
+      await this.deleteImageFileIfUnused(imageUrl);
+    }
 
     return {
       message: 'Clothing item deleted successfully',
