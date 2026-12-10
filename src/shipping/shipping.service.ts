@@ -14,7 +14,12 @@ import {
   PickupRequestStatus,
   CleaningStatus,
   ClothingStatus,
+  SizeExchangeStatus,
 } from '../generated/prisma/enums.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import { paginationMeta } from '../common/utils/pagination.js';
+import { AdminBoxesQueryDto } from './dto/admin-boxes-query.dto.js';
+import { monthRange, parseBoxId } from './box-filters.js';
 
 import { SchedulePickupDto } from './dto/schedule-pickup.dto.js';
 
@@ -483,27 +488,87 @@ export class ShippingService {
     });
   }
 
-  // Admin: Get all clothing boxes.
-  async getAllBoxes() {
-    return this.prisma.clothingBox.findMany({
-      orderBy: {
-        createdAt: 'desc',
-      },
-      select: {
-        id: true,
-        subscriptionId: true,
-        status: true,
-        shippedAt: true,
-        deliveredAt: true,
-        returnedAt: true,
-        createdAt: true,
-        subscription: {
-          select: {
-            id: true,
-            userId: true,
+  // Admin: Paginated list of clothing boxes with filters.
+  async getAllBoxes(query: AdminBoxesQueryDto) {
+    const { page, limit } = query;
+    const search = query.search?.trim();
+    const boxId = search ? parseBoxId(search) : null;
+
+    const where: Prisma.ClothingBoxWhereInput = {
+      ...(query.status && { status: query.status }),
+      ...(query.planId && {
+        subscription: { is: { planId: query.planId } },
+      }),
+      ...(query.month && { createdAt: monthRange(query.month) }),
+      ...(search && {
+        OR: [
+          ...(boxId !== null ? [{ id: boxId }] : []),
+          {
+            subscription: {
+              is: {
+                user: {
+                  is: { name: { contains: search, mode: 'insensitive' } },
+                },
+              },
+            },
+          },
+          {
+            subscription: {
+              is: {
+                child: {
+                  is: { name: { contains: search, mode: 'insensitive' } },
+                },
+              },
+            },
+          },
+        ],
+      }),
+    };
+
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.clothingBox.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+        include: {
+          subscription: {
+            select: {
+              id: true,
+              user: { select: { id: true, name: true } },
+              child: { select: { id: true, name: true, birthDate: true } },
+              plan: { select: { id: true, name: true } },
+            },
+          },
+          boxItems: {
+            include: {
+              clothingItem: {
+                include: {
+                  images: {
+                    select: { id: true, imageUrl: true },
+                    orderBy: { id: 'asc' },
+                  },
+                },
+              },
+            },
+          },
+          exchangedFromBox: {
+            where: { status: SizeExchangeStatus.PENDING },
+            select: { id: true },
           },
         },
-      },
-    });
+      }),
+      this.prisma.clothingBox.count({ where }),
+    ]);
+
+    const data = rows.map(({ exchangedFromBox, ...box }) => ({
+      ...box,
+      hasOpenExchange: exchangedFromBox.length > 0,
+    }));
+
+    return {
+      data,
+      meta: paginationMeta(total, page, limit),
+    };
   }
 }

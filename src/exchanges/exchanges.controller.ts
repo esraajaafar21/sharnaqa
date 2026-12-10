@@ -6,10 +6,15 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { ExchangesService } from './exchanges.service.js';
 import { CreateExchangeDto } from './dto/create-exchange.dto.js';
+import {
+  AdminExchangesQueryDto,
+  CompleteExchangeDto,
+} from './dto/admin-exchange.dto.js';
 import { Roles } from '../common/decoraters/Roles.decorater.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../common/guards/guards.roles.js';
@@ -34,6 +39,37 @@ export class ExchangesController {
       userId,
       dto,
     );
+  }
+
+  // Admin: all exchange requests, paginated
+  @Get('admin/all')
+  @Roles(enumRoles.ADMIN)
+  findAllForAdmin(@Query() query: AdminExchangesQueryDto) {
+    return this.exchangesService.findAllForAdmin(query);
+  }
+
+  // Admin: PENDING -> APPROVED
+  @Patch(':id/approve')
+  @Roles(enumRoles.ADMIN)
+  approve(@Param('id', ParseIntPipe) exchangeId: number) {
+    return this.exchangesService.approve(exchangeId);
+  }
+
+  // Admin: PENDING -> REJECTED
+  @Patch(':id/reject')
+  @Roles(enumRoles.ADMIN)
+  reject(@Param('id', ParseIntPipe) exchangeId: number) {
+    return this.exchangesService.reject(exchangeId);
+  }
+
+  // Admin: APPROVED -> COMPLETED
+  @Patch(':id/complete')
+  @Roles(enumRoles.ADMIN)
+  complete(
+    @Param('id', ParseIntPipe) exchangeId: number,
+    @Body() dto: CompleteExchangeDto,
+  ) {
+    return this.exchangesService.complete(exchangeId, dto);
   }
 
   // Get all exchange requests of the current user

@@ -6,6 +6,7 @@ import {
   Post,
   Param,
   ParseIntPipe,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { ShippingService } from './shipping.service.js';
@@ -15,6 +16,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../common/guards/guards.roles.js';
 import { CurrentUser } from '../common/decoraters/user.decorater.js';
 import { SchedulePickupDto } from './dto/schedule-pickup.dto.js';
+import { AdminBoxesQueryDto } from './dto/admin-boxes-query.dto.js';
 
 @Controller('shipping')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -43,6 +45,15 @@ export class ShippingController {
     @Param('boxId', ParseIntPipe) boxId: number,
   ) {
     return this.shippingService.shipBox(boxId);
+  }
+
+  // Admin: Mark a shipped box as delivered.
+  @Patch('boxes/:boxId/deliver')
+  @Roles(enumRoles.ADMIN)
+  deliverBox(
+    @Param('boxId', ParseIntPipe) boxId: number,
+  ) {
+    return this.shippingService.deliverBox(boxId);
   }
 
 
@@ -100,7 +111,7 @@ export class ShippingController {
   // Admin: View all clothing boxes.
 @Get('boxes')
 @Roles(enumRoles.ADMIN)
-getAllBoxes() {
-  return this.shippingService.getAllBoxes();
+getAllBoxes(@Query() query: AdminBoxesQueryDto) {
+  return this.shippingService.getAllBoxes(query);
 }
 }
