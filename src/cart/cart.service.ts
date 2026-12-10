@@ -10,13 +10,19 @@ import { PrismaService } from '../prisma/prismaService.js';
 import {
   CartItemType,
   ClothingStatus,
-  RentalStatus,
 } from '../generated/prisma/enums.js';
 
-import { AddCartItemDto } from './dto/add-cart-item.dto.js';
+import {
+  hasActiveHold,
+  hasOpenRental,
+  hasRentalConflict,
+} from '../modules/rentals/rental-availability.js';
+import {
+  countRentalDays,
+  validateRentalDates,
+} from '../modules/rentals/rental-rules.js';
 
-const MAX_RENTAL_DAYS = 14;
-const DAY_IN_MS = 24 * 60 * 60 * 1000;
+import { AddCartItemDto } from './dto/add-cart-item.dto.js';
 
 @Injectable()
 export class CartService {
@@ -49,12 +55,7 @@ export class CartService {
     startDate: Date,
     endDate: Date,
   ): number {
-    return (
-      Math.floor(
-        (endDate.getTime() - startDate.getTime()) /
-          DAY_IN_MS,
-      ) + 1
-    );
+    return countRentalDays(startDate, endDate);
   }
 
   private async getOrCreateCart(userId: number) {
@@ -95,43 +96,48 @@ export class CartService {
           );
         }
 
-        if (
-          clothingItem.status !== ClothingStatus.AVAILABLE
-        ) {
+        // One clothing item can be in the cart only once, whatever the type.
+        const alreadyInCart = await tx.cartItem.findFirst({
+          where: {
+            cartId: cart.id,
+            clothingItemId: dto.clothingItemId,
+          },
+          select: { id: true },
+        });
+
+        if (alreadyInCart) {
           throw new BadRequestException(
-            'This clothing item is not available',
+            'This item is already in your cart',
+          );
+        }
+
+        const now = new Date();
+
+        if (await hasActiveHold(tx, clothingItem.id, now)) {
+          throw new BadRequestException(
+            'This item is reserved by another checkout',
           );
         }
 
         // Purchase.
         if (dto.type === CartItemType.PURCHASE) {
-          const existingItem =
-            await tx.cartItem.findFirst({
-              where: {
-                cartId: cart.id,
-                clothingItemId: dto.clothingItemId,
-                type: CartItemType.PURCHASE,
-              },
-            });
-
-          if (existingItem) {
+          if (
+            clothingItem.status !== ClothingStatus.AVAILABLE
+          ) {
             throw new BadRequestException(
-              'This item is already in your cart',
+              'This clothing item is not available',
             );
           }
 
-          const existingRental =
-            await tx.cartItem.findFirst({
-              where: {
-                cartId: cart.id,
-                clothingItemId: dto.clothingItemId,
-                type: CartItemType.RENTAL,
-              },
-            });
-
-          if (existingRental) {
+          if (clothingItem.salePrice.lessThanOrEqualTo(0)) {
             throw new BadRequestException(
-              'This item is already added for rental',
+              'This item is not for sale',
+            );
+          }
+
+          if (await hasOpenRental(tx, clothingItem.id, this.today())) {
+            throw new BadRequestException(
+              'This item is booked for rental and cannot be bought',
             );
           }
 
@@ -144,8 +150,23 @@ export class CartService {
           });
         }
 
-        // Rental.
+        // Rental. A RENTED item can still be booked for later dates.
         if (dto.type === CartItemType.RENTAL) {
+          if (
+            clothingItem.status !== ClothingStatus.AVAILABLE &&
+            clothingItem.status !== ClothingStatus.RENTED
+          ) {
+            throw new BadRequestException(
+              'This clothing item is not available',
+            );
+          }
+
+          if (clothingItem.rentPrice.lessThanOrEqualTo(0)) {
+            throw new BadRequestException(
+              'This item is not available for rent',
+            );
+          }
+
           if (!dto.startDate || !dto.endDate) {
             throw new BadRequestException(
               'Rental start date and end date are required',
@@ -155,96 +176,27 @@ export class CartService {
           const startDate = this.toDay(dto.startDate);
           const endDate = this.toDay(dto.endDate);
 
-          if (
-            Number.isNaN(startDate.getTime()) ||
-            Number.isNaN(endDate.getTime())
-          ) {
-            throw new BadRequestException(
-              'Invalid rental dates',
-            );
-          }
-
-          if (startDate < this.today()) {
-            throw new BadRequestException(
-              'Rental start date cannot be in the past',
-            );
-          }
-
-          if (endDate < startDate) {
-            throw new BadRequestException(
-              'Rental end date must be after or equal to start date',
-            );
-          }
-
-          const rentalDays = this.getRentalDays(
+          const dateError = validateRentalDates(
             startDate,
             endDate,
+            this.today(),
           );
 
-          if (rentalDays > MAX_RENTAL_DAYS) {
-            throw new BadRequestException(
-              `Rental period cannot exceed ${MAX_RENTAL_DAYS} days`,
-            );
+          if (dateError) {
+            throw new BadRequestException(dateError);
           }
 
-          const existingPurchase =
-            await tx.cartItem.findFirst({
-              where: {
-                cartId: cart.id,
-                clothingItemId: dto.clothingItemId,
-                type: CartItemType.PURCHASE,
-              },
-            });
-
-          if (existingPurchase) {
+          if (
+            await hasRentalConflict(
+              tx,
+              clothingItem.id,
+              startDate,
+              endDate,
+              this.today(),
+            )
+          ) {
             throw new BadRequestException(
-              'This item is already added for purchase',
-            );
-          }
-
-          const existingRental =
-            await tx.rental.findFirst({
-              where: {
-                clothingItemId: dto.clothingItemId,
-                status: {
-                  in: [
-                    RentalStatus.PENDING,
-                    RentalStatus.ACTIVE,
-                  ],
-                },
-                startDate: {
-                  lte: endDate,
-                },
-                endDate: {
-                  gte: startDate,
-                },
-              },
-            });
-
-          if (existingRental) {
-            throw new BadRequestException(
-              'This item is already rented or reserved during these dates',
-            );
-          }
-
-          const existingCartRental =
-            await tx.cartItem.findFirst({
-              where: {
-                cartId: cart.id,
-                type: CartItemType.RENTAL,
-                clothingItemId: dto.clothingItemId,
-                startDate: {
-                  lte: endDate,
-                },
-                endDate: {
-                  gte: startDate,
-                },
-              },
-            });
-
-          if (existingCartRental) {
-            throw new BadRequestException(
-              'This item already has a rental period in your cart',
+              'This item is already booked during these dates',
             );
           }
 
