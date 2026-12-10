@@ -20,6 +20,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { paginationMeta } from '../common/utils/pagination.js';
 import { AdminBoxesQueryDto } from './dto/admin-boxes-query.dto.js';
 import { monthRange, parseBoxId } from './box-filters.js';
+import { BOX_ITEMS_INCLUDE } from '../boxes/box-items.include.js';
 
 import { SchedulePickupDto } from './dto/schedule-pickup.dto.js';
 
@@ -478,11 +479,7 @@ export class ShippingService {
       return tx.clothingBox.findUnique({
         where: { id: boxId },
         include: {
-          boxItems: {
-            include: {
-              clothingItem: true,
-            },
-          },
+          boxItems: BOX_ITEMS_INCLUDE,
         },
       });
     });
@@ -540,18 +537,7 @@ export class ShippingService {
               plan: { select: { id: true, name: true } },
             },
           },
-          boxItems: {
-            include: {
-              clothingItem: {
-                include: {
-                  images: {
-                    select: { id: true, imageUrl: true },
-                    orderBy: { id: 'asc' },
-                  },
-                },
-              },
-            },
-          },
+          boxItems: BOX_ITEMS_INCLUDE,
           exchangedFromBox: {
             where: { status: SizeExchangeStatus.PENDING },
             select: { id: true },
