@@ -1,6 +1,7 @@
 
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -21,6 +22,10 @@ import {
   countRentalDays,
   validateRentalDates,
 } from '../modules/rentals/rental-rules.js';
+import {
+  assertChildCanSubscribe,
+  CHILD_SUBSCRIPTION_IN_CART,
+} from '../subscriptions/subscription-rules.js';
 
 import { AddCartItemDto } from './dto/add-cart-item.dto.js';
 
@@ -245,21 +250,28 @@ export class CartService {
           );
         }
 
+        // One subscription per child, whatever the plan.
         const existingItem =
           await tx.cartItem.findFirst({
             where: {
               cartId: cart.id,
               type: CartItemType.SUBSCRIPTION,
-              planId: dto.planId,
               childId: dto.childId,
             },
+            select: { id: true },
           });
 
         if (existingItem) {
-          throw new BadRequestException(
-            'This subscription plan is already in your cart for this child',
+          throw new ConflictException(
+            CHILD_SUBSCRIPTION_IN_CART,
           );
         }
+
+        await assertChildCanSubscribe(
+          tx,
+          dto.childId,
+          new Date(),
+        );
 
         await tx.cartItem.create({
           data: {

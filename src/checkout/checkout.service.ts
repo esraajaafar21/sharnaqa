@@ -38,6 +38,11 @@ import {
   countRentalDays,
   validateRentalDates,
 } from '../modules/rentals/rental-rules.js';
+import {
+  assertChildCanSubscribe,
+  CHILD_SUBSCRIPTION_IN_CART,
+  findRepeatedChild,
+} from '../subscriptions/subscription-rules.js';
 
 const CHECKOUT_DURATION_MS = 60 * 60 * 1000;
 
@@ -583,6 +588,23 @@ export class CheckoutService {
                 plan.durationMonths,
               );
 
+              // One subscription per child.
+              if (
+                subscriptionItems.some(
+                  (item) => item.childId === child.id,
+                )
+              ) {
+                throw new ConflictException(
+                  CHILD_SUBSCRIPTION_IN_CART,
+                );
+              }
+
+              await assertChildCanSubscribe(
+                tx,
+                child.id,
+                now,
+              );
+
               // First month only. Future months are paid manually.
               const price = plan.monthlyPrice;
 
@@ -1102,6 +1124,26 @@ export class CheckoutService {
         }
 
         // 11. Activate subscriptions and create monthly payments.
+        // A child may hold only one open subscription.
+        if (
+          findRepeatedChild(
+            checkout.subscriptions.map((item) => item.childId),
+          ) !== null
+        ) {
+          throw new ConflictException(
+            'This checkout has more than one subscription for the same child',
+          );
+        }
+
+        for (const subscription of checkout.subscriptions) {
+          await assertChildCanSubscribe(
+            tx,
+            subscription.childId,
+            now,
+            checkoutId,
+          );
+        }
+
         const subscriptionStartDate = this.today();
 
         for (const subscription of checkout.subscriptions) {
