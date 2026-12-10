@@ -56,6 +56,17 @@ export class CheckoutController {
     );
   }
 
+  @Post(':checkoutId/cancel')
+  cancelCheckout(
+    @Param('checkoutId', ParseIntPipe) checkoutId: number,
+    @Req() req: any,
+  ) {
+    return this.checkoutService.cancelCheckout(
+      req.user,
+      checkoutId,
+    );
+  }
+
   @Post(':checkoutId/confirm')
   confirmCheckout(
     @Param('checkoutId', ParseIntPipe) checkoutId: number,

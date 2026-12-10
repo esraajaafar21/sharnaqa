@@ -31,6 +31,7 @@ import {
   deliveryDetails,
   isPurchaseDeliveryComplete,
 } from './checkout-delivery.js';
+import { cartItemsToRestore } from './checkout-cancel.js';
 import type { PaginationDto } from '../common/dto/pagination.dto.js';
 import { paginationMeta } from '../common/utils/pagination.js';
 import {
@@ -832,6 +833,165 @@ export class CheckoutService {
       ) {
         throw new ConflictException(
           'A checkout or inventory reservation already exists',
+        );
+      }
+
+      throw error;
+    }
+  }
+
+  // Owner: cancel a PENDING checkout so a new one can start at once.
+  // Nothing was paid, so nothing is refunded. Its lines go back to the
+  // cart, because checkout creation emptied the cart.
+  async cancelCheckout(
+    user: AuthenticatedUser,
+    checkoutId: number,
+  ) {
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          const now = new Date();
+
+          const checkout = await tx.checkout.findFirst({
+            where: {
+              id: checkoutId,
+              userId: user.userId,
+            },
+            select: {
+              status: true,
+              purchases: {
+                where: { status: OrderStatus.PENDING },
+                select: { clothingItemId: true },
+              },
+              rentals: {
+                where: { status: RentalStatus.PENDING },
+                select: {
+                  clothingItemId: true,
+                  startDate: true,
+                  endDate: true,
+                },
+              },
+              subscriptions: {
+                where: { status: SubscriptionStatus.PENDING },
+                select: { planId: true, childId: true },
+              },
+            },
+          });
+
+          if (!checkout) {
+            throw new NotFoundException('Checkout not found');
+          }
+
+          if (checkout.status !== CheckoutStatus.PENDING) {
+            throw new ConflictException(
+              'Checkout is not pending',
+            );
+          }
+
+          const checkoutUpdate = await tx.checkout.updateMany({
+            where: {
+              id: checkoutId,
+              userId: user.userId,
+              status: CheckoutStatus.PENDING,
+            },
+            data: {
+              status: CheckoutStatus.CANCELLED,
+            },
+          });
+
+          if (checkoutUpdate.count !== 1) {
+            throw new ConflictException(
+              'Checkout has already been processed',
+            );
+          }
+
+          await tx.inventoryHold.updateMany({
+            where: {
+              checkoutId,
+              status: InventoryHoldStatus.ACTIVE,
+            },
+            data: {
+              status: InventoryHoldStatus.RELEASED,
+            },
+          });
+
+          await tx.purchase.updateMany({
+            where: {
+              checkoutId,
+              status: OrderStatus.PENDING,
+            },
+            data: {
+              status: OrderStatus.CANCELLED,
+            },
+          });
+
+          await tx.rental.updateMany({
+            where: {
+              checkoutId,
+              status: RentalStatus.PENDING,
+            },
+            data: {
+              status: RentalStatus.CANCELLED,
+            },
+          });
+
+          await tx.subscription.updateMany({
+            where: {
+              checkoutId,
+              status: SubscriptionStatus.PENDING,
+            },
+            data: {
+              status: SubscriptionStatus.CANCELLED,
+            },
+          });
+
+          // Put the checkout lines back in the cart.
+          const cart = await tx.cart.upsert({
+            where: { userId: user.userId },
+            create: { userId: user.userId, lastActivityAt: now },
+            update: { lastActivityAt: now },
+          });
+
+          const existing = await tx.cartItem.findMany({
+            where: { cartId: cart.id },
+            select: {
+              type: true,
+              clothingItemId: true,
+              childId: true,
+            },
+          });
+
+          const restored = cartItemsToRestore(checkout, existing);
+
+          if (restored.length > 0) {
+            await tx.cartItem.createMany({
+              data: restored.map((item) => ({
+                cartId: cart.id,
+                ...item,
+              })),
+            });
+          }
+
+          return tx.checkout.findUnique({
+            where: {
+              id: checkoutId,
+            },
+            include: CHECKOUT_DETAIL_INCLUDE,
+          });
+        },
+        {
+          isolationLevel:
+            Prisma.TransactionIsolationLevel.Serializable,
+        },
+      );
+    } catch (error) {
+      if (
+        error instanceof
+          Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2034'
+      ) {
+        throw new ConflictException(
+          'Checkout conflict. Please try again',
         );
       }
 
