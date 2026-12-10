@@ -10,6 +10,7 @@ import { PrismaService } from '../../prisma/prismaService.js';
 
 import { CreateTradeInDto } from './dto/create-trade-in.dto.js';
 import { ApproveTradeInDto } from './dto/approve-trade-in.dto.js';
+import { approvedItemDetails } from './trade-in-rules.js';
 
 import {
   Role,
@@ -69,6 +70,9 @@ export class TradeInService {
           description: dto.description,
           size: dto.size,
           condition: dto.condition,
+          brand: dto.brand ?? null,
+          category: dto.category ?? null,
+          color: dto.color ?? null,
           status: TradeInStatus.PENDING,
           images: {
             create: files.map((file) => ({
@@ -168,6 +172,8 @@ export class TradeInService {
         );
       }
 
+      const details = approvedItemDetails(request, dto);
+
       const updated = await tx.tradeIn.updateMany({
         where: {
           id,
@@ -186,10 +192,12 @@ export class TradeInService {
       }
 
       // Create the clothing item in the catalog.
-      const clothingItem = await tx.clothingItem.create({
+      await tx.clothingItem.create({
         data: {
           name: dto.name,
-          category: dto.category,
+          brand: details.brand,
+          category: details.category,
+          color: details.color,
           size: request.size,
           condition: request.condition,
           salePrice: dto.salePrice,

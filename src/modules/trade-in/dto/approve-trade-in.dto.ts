@@ -1,15 +1,18 @@
-
 import { Type } from 'class-transformer';
 
 import {
   IsIn,
   IsNotEmpty,
   IsNumber,
+  IsOptional,
   IsString,
   MaxLength,
   Min,
 } from 'class-validator';
-import { CLOTHING_CATEGORIES } from '../../../common/constants/catalog.js';
+import {
+  CLOTHING_CATEGORIES,
+  CLOTHING_COLORS,
+} from '../../../common/constants/catalog.js';
 
 export class ApproveTradeInDto {
   @IsString()
@@ -17,8 +20,15 @@ export class ApproveTradeInDto {
   @MaxLength(100)
   name: string;
 
+  // Optional when the trade-in already has a category.
+  @IsOptional()
   @IsIn(CLOTHING_CATEGORIES)
-  category: string;
+  category?: string;
+
+  // Defaults to the trade-in colour.
+  @IsOptional()
+  @IsIn(CLOTHING_COLORS)
+  color?: string;
 
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })

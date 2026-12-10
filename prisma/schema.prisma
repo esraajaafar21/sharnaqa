@@ -372,6 +372,9 @@ model TradeIn {
   description String
   size        ChildClothingSize?
   condition   ClothingCondition?
+  brand       String?
+  category    String?
+  color       String?
   creditValue Decimal            @default(0.00) @db.Decimal(10, 2)
   status      TradeInStatus      @default(PENDING)
   createdAt   DateTime           @default(now())
