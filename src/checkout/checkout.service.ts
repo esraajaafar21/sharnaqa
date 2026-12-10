@@ -27,6 +27,10 @@ import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prismaService.js';
 import type { AuthenticatedUser } from '../auth/jwt.strategy.js';
 import type { CheckoutDto } from './dto/checkout.dto.js';
+import {
+  deliveryDetails,
+  isPurchaseDeliveryComplete,
+} from './checkout-delivery.js';
 import type { PaginationDto } from '../common/dto/pagination.dto.js';
 import { paginationMeta } from '../common/utils/pagination.js';
 import {
@@ -623,7 +627,12 @@ export class CheckoutService {
             }
           }
 
-          // 6. Validate delivery only when purchases exist.
+          // 6. Delivery is required for purchases. For other carts
+          // (a subscription's first box, for example) it is stored
+          // when sent. Only purchases pay the shipping fee.
+          const hasPurchases = purchaseItems.length > 0;
+          const delivery = deliveryDetails(dto);
+
           let deliveryArea: {
             id: number;
             governorate: string;
@@ -633,18 +642,16 @@ export class CheckoutService {
 
           let shippingFee = new Prisma.Decimal(0);
 
-          if (purchaseItems.length > 0) {
-            if (
-              dto.deliveryAreaId === undefined ||
-              !dto.recipientName?.trim() ||
-              !dto.deliveryPhone?.trim() ||
-              !dto.detailedAddress?.trim()
-            ) {
-              throw new BadRequestException(
-                'Delivery area, recipient name, phone and detailed address are required for purchases',
-              );
-            }
+          if (
+            hasPurchases &&
+            !isPurchaseDeliveryComplete(dto, delivery)
+          ) {
+            throw new BadRequestException(
+              'Delivery area, recipient name, phone and detailed address are required for purchases',
+            );
+          }
 
+          if (dto.deliveryAreaId !== undefined) {
             deliveryArea =
               await tx.deliveryArea.findFirst({
                 where: {
@@ -665,8 +672,10 @@ export class CheckoutService {
               );
             }
 
-            shippingFee = deliveryArea.shippingFee;
-            total = total.plus(shippingFee);
+            if (hasPurchases) {
+              shippingFee = deliveryArea.shippingFee;
+              total = total.plus(shippingFee);
+            }
           }
 
           if (total.lessThanOrEqualTo(0)) {
@@ -692,25 +701,7 @@ export class CheckoutService {
                 deliveryArea?.governorate ?? null,
               area: deliveryArea?.area ?? null,
 
-              recipientName:
-                purchaseItems.length > 0
-                  ? dto.recipientName!.trim()
-                  : null,
-
-              deliveryPhone:
-                purchaseItems.length > 0
-                  ? dto.deliveryPhone!.trim()
-                  : null,
-
-              detailedAddress:
-                purchaseItems.length > 0
-                  ? dto.detailedAddress!.trim()
-                  : null,
-
-              preferredDeliveryTime:
-                purchaseItems.length > 0
-                  ? dto.preferredDeliveryTime?.trim() || null
-                  : null,
+              ...delivery,
 
               shippingFee,
             },
