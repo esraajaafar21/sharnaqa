@@ -24,6 +24,7 @@ import {
 } from '../modules/rentals/rental-rules.js';
 import {
   assertChildCanSubscribe,
+  CHILD_OTHER_PLAN_IN_CART,
   CHILD_SUBSCRIPTION_IN_CART,
 } from '../subscriptions/subscription-rules.js';
 
@@ -258,12 +259,14 @@ export class CartService {
               type: CartItemType.SUBSCRIPTION,
               childId: dto.childId,
             },
-            select: { id: true },
+            select: { planId: true },
           });
 
         if (existingItem) {
           throw new ConflictException(
-            CHILD_SUBSCRIPTION_IN_CART,
+            existingItem.planId === dto.planId
+              ? CHILD_SUBSCRIPTION_IN_CART
+              : CHILD_OTHER_PLAN_IN_CART,
           );
         }
 

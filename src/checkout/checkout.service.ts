@@ -45,7 +45,7 @@ import {
 } from '../modules/rentals/rental-rules.js';
 import {
   assertChildCanSubscribe,
-  CHILD_SUBSCRIPTION_IN_CART,
+  CHILD_REPEATED_IN_CART,
   findRepeatedChild,
 } from '../subscriptions/subscription-rules.js';
 
@@ -600,7 +600,7 @@ export class CheckoutService {
                 )
               ) {
                 throw new ConflictException(
-                  CHILD_SUBSCRIPTION_IN_CART,
+                  CHILD_REPEATED_IN_CART,
                 );
               }
 

@@ -5,6 +5,8 @@ import type { Prisma } from '../src/generated/prisma/client.js';
 import {
   assertChildCanSubscribe,
   CHILD_HAS_SUBSCRIPTION,
+  CHILD_OTHER_PLAN_IN_CART,
+  CHILD_SUBSCRIPTION_IN_CART,
   CHILD_SUBSCRIPTION_IN_CHECKOUT,
   childSubscriptionConflict,
   findRepeatedChild,
@@ -140,5 +142,13 @@ describe('assertChildCanSubscribe', () => {
     await expect(assertChildCanSubscribe(db, 9, now, 7)).rejects.toThrow(
       CHILD_SUBSCRIPTION_IN_CHECKOUT,
     );
+  });
+});
+
+describe('cart messages', () => {
+  // The frontend carries on to checkout when it sees "already in your cart".
+  it('uses the carry-on wording only for the same plan', () => {
+    expect(CHILD_SUBSCRIPTION_IN_CART).toMatch(/already in your cart/i);
+    expect(CHILD_OTHER_PLAN_IN_CART).not.toMatch(/already in your cart/i);
   });
 });

@@ -19,9 +19,16 @@ export const CHILD_HAS_SUBSCRIPTION =
   'This child already has an active subscription';
 export const CHILD_SUBSCRIPTION_IN_CHECKOUT =
   'This child already has a subscription in your pending checkout';
-// Keeps the "already in your cart" wording the frontend matches on.
+// Same plan and child: keeps the "already in your cart" wording, which
+// the frontend treats as "carry on to checkout".
 export const CHILD_SUBSCRIPTION_IN_CART =
-  'A subscription for this child is already in your cart';
+  'This subscription is already in your cart for this child';
+// Another plan for the same child must NOT use that wording, or the
+// frontend would check out the plan already in the cart.
+export const CHILD_OTHER_PLAN_IN_CART =
+  'Your cart already has another plan for this child';
+export const CHILD_REPEATED_IN_CART =
+  'Your cart has more than one subscription for the same child';
 
 export type ChildSubscriptionRow = {
   status: SubscriptionStatus;
