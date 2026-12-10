@@ -207,6 +207,7 @@ const financialStats = await this.getFinancialStats();
       totalRevenue,
       purchaseRevenue,
       rentalRevenue,
+      shippingRevenue,
     ] = await Promise.all([
       this.prisma.payment.aggregate({
         where: {
@@ -216,27 +217,36 @@ const financialStats = await this.getFinancialStats();
         _sum: { amount: true },
       }),
 
+      // Purchases paid through a checkout, including those shipped or
+      // delivered since.
       this.prisma.purchase.aggregate({
-        where: { status: 'PAID' },
+        where: { checkout: { is: { status: 'PAID' } } },
         _sum: { price: true },
       }),
 
+      // Only rentals whose checkout was paid.
       this.prisma.rental.aggregate({
-        where: { checkoutId: { not: null } },
+        where: { checkout: { is: { status: 'PAID' } } },
         _sum: { price: true },
+      }),
+
+      this.prisma.checkout.aggregate({
+        where: { status: 'PAID' },
+        _sum: { shippingFee: true },
       }),
     ]);
 
     const revenue = Number(totalRevenue._sum.amount ?? 0);
     const purchases = Number(purchaseRevenue._sum.price ?? 0);
     const rentals = Number(rentalRevenue._sum.price ?? 0);
+    const shipping = Number(shippingRevenue._sum.shippingFee ?? 0);
 
     return {
       financial: {
         totalRevenue: revenue,
         purchaseRevenue: purchases,
         rentalRevenue: rentals,
-        subscriptionRevenue: revenue - purchases - rentals,
+        subscriptionRevenue: revenue - purchases - rentals - shipping,
       },
 
       monthlyStats: Array.from(monthlyMap.entries()).map(
