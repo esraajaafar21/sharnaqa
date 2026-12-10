@@ -7,5 +7,6 @@ import { RentalsService } from './rentals.service.js';
   imports: [AuthModule],
   controllers: [RentalsController],
   providers: [RentalsService],
+  exports: [RentalsService],
 })
 export class RentalsModule {}

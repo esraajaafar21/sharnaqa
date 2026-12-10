@@ -1,4 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+} from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 
 import {
@@ -11,12 +15,41 @@ import {
 
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prismaService.js';
+import { RentalsService } from '../modules/rentals/rentals.service.js';
 
 @Injectable()
-export class MaintenanceService {
+export class MaintenanceService implements OnApplicationBootstrap {
   private readonly logger = new Logger(MaintenanceService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly rentals: RentalsService,
+  ) {}
+
+  // Catch up on overdue rentals when the server was down at midnight.
+  async onApplicationBootstrap() {
+    await this.markOverdueRentals();
+  }
+
+  // ACTIVE rentals whose end date has passed become OVERDUE.
+  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT, {
+    name: 'mark-overdue-rentals',
+    waitForCompletion: true,
+  })
+  async markOverdueRentals() {
+    try {
+      const count = await this.rentals.markOverdue();
+
+      if (count > 0) {
+        this.logger.log(`Marked ${count} rentals as overdue`);
+      }
+    } catch (error) {
+      this.logger.error(
+        'Failed to mark overdue rentals',
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
 
   // إنهاء الحجوزات والـ Checkouts المنتهية
   @Cron(CronExpression.EVERY_5_MINUTES, {
