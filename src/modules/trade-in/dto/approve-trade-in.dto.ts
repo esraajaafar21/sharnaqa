@@ -2,12 +2,14 @@
 import { Type } from 'class-transformer';
 
 import {
+  IsIn,
   IsNotEmpty,
   IsNumber,
   IsString,
   MaxLength,
   Min,
 } from 'class-validator';
+import { CLOTHING_CATEGORIES } from '../../../common/constants/catalog.js';
 
 export class ApproveTradeInDto {
   @IsString()
@@ -15,9 +17,7 @@ export class ApproveTradeInDto {
   @MaxLength(100)
   name: string;
 
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(100)
+  @IsIn(CLOTHING_CATEGORIES)
   category: string;
 
   @Type(() => Number)

@@ -6,6 +6,7 @@ import {
   Get,
   Param,
   ParseIntPipe,
+  Patch,
   Post,
   Query,
   UploadedFiles,
@@ -20,7 +21,10 @@ import { randomUUID } from 'node:crypto';
 import { join, extname } from 'node:path';
 
 import { ClothingItemService } from './clothing-item.service.js';
-import { CreateClothingItemDto } from './dto/create-clothing-item.dto.js';
+import {
+  CreateClothingItemDto,
+  UpdateClothingItemDto,
+} from './dto/create-clothing-item.dto.js';
 import { ItemQueryDto } from './dto/item-query.dto.js';
 
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard.js';
@@ -97,6 +101,15 @@ export class ClothingItemController {
   @Roles(enumRoles.PARENT, enumRoles.ADMIN)
   findOne(@Param('id', ParseIntPipe) id: number) {
     return this.service.findOne(id);
+  }
+
+  @Patch(':id')
+  @Roles(enumRoles.ADMIN)
+  update(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateClothingItemDto,
+  ) {
+    return this.service.update(id, dto);
   }
 
   @Delete(':id')

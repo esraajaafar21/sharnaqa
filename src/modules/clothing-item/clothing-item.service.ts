@@ -8,7 +8,10 @@ import {
 import { unlink } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
-import { CreateClothingItemDto } from './dto/create-clothing-item.dto.js';
+import {
+  CreateClothingItemDto,
+  UpdateClothingItemDto,
+} from './dto/create-clothing-item.dto.js';
 import { ItemQueryDto } from './dto/item-query.dto.js';
 import { PrismaService } from '../../prisma/prismaService.js';
 
@@ -37,6 +40,9 @@ export class ClothingItemService {
     return this.prisma.clothingItem.create({
       data: {
         name: dto.name,
+        description: dto.description,
+        brand: dto.brand,
+        color: dto.color,
         category: dto.category,
         size: dto.size,
         condition: dto.condition,
@@ -44,6 +50,34 @@ export class ClothingItemService {
         rentPrice: dto.rentPrice,
         status: dto.status,
         sourceTradeInId: dto.sourceTradeInId,
+      },
+      include: {
+        images: true,
+      },
+    });
+  }
+
+  async update(id: number, dto: UpdateClothingItemDto) {
+    await this.findOne(id);
+
+    return this.prisma.clothingItem.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined && { name: dto.name }),
+        ...(dto.description !== undefined && {
+          description: dto.description,
+        }),
+        ...(dto.brand !== undefined && { brand: dto.brand }),
+        ...(dto.color !== undefined && { color: dto.color }),
+        ...(dto.category !== undefined && { category: dto.category }),
+        ...(dto.size !== undefined && { size: dto.size }),
+        ...(dto.condition !== undefined && { condition: dto.condition }),
+        ...(dto.salePrice !== undefined && { salePrice: dto.salePrice }),
+        ...(dto.rentPrice !== undefined && { rentPrice: dto.rentPrice }),
+        ...(dto.status !== undefined && { status: dto.status }),
+        ...(dto.sourceTradeInId !== undefined && {
+          sourceTradeInId: dto.sourceTradeInId,
+        }),
       },
       include: {
         images: true,
@@ -110,10 +144,10 @@ export class ClothingItemService {
         },
       }),
       ...(search && {
-        name: {
-          contains: search,
-          mode: 'insensitive',
-        },
+        OR: [
+          { name: { contains: search, mode: 'insensitive' } },
+          { brand: { contains: search, mode: 'insensitive' } },
+        ],
       }),
     };
 
