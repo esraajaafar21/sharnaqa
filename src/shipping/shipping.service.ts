@@ -21,6 +21,7 @@ import { paginationMeta } from '../common/utils/pagination.js';
 import { AdminBoxesQueryDto } from './dto/admin-boxes-query.dto.js';
 import { monthRange, parseBoxId } from './box-filters.js';
 import { BOX_ITEMS_INCLUDE } from '../boxes/box-items.include.js';
+import { pickupToComplete } from './box-return.js';
 
 import { SchedulePickupDto } from './dto/schedule-pickup.dto.js';
 
@@ -387,22 +388,27 @@ export class ShippingService {
         );
       }
 
-      const scheduledRequest =
-        await tx.pickupRequest.findFirst({
-          where: {
-            boxId,
-            status: PickupRequestStatus.SCHEDULED,
+      // A scheduled or pending pickup is completed by this return.
+      // Without one, the box came back by hand and a completed pickup
+      // is recorded for it.
+      const openRequests = await tx.pickupRequest.findMany({
+        where: {
+          boxId,
+          status: {
+            in: [
+              PickupRequestStatus.SCHEDULED,
+              PickupRequestStatus.PENDING,
+            ],
           },
-          select: {
-            id: true,
-          },
-        });
+        },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          status: true,
+        },
+      });
 
-      if (!scheduledRequest) {
-        throw new BadRequestException(
-          'The box must have a scheduled pickup before it can be returned',
-        );
-      }
+      const pickup = pickupToComplete(openRequests);
 
       const clothingItemIds = box.boxItems.map(
         (item) => item.clothingItemId,
@@ -456,20 +462,43 @@ export class ShippingService {
         );
       }
 
-      await tx.pickupRequest.update({
-        where: {
-          id: scheduledRequest.id,
-        },
-        data: {
-          status: PickupRequestStatus.COMPLETED,
-        },
-      });
+      const now = new Date();
 
-      // Cancel any other pending request for the same box.
+      if ('requestId' in pickup) {
+        const request = await tx.pickupRequest.findUniqueOrThrow({
+          where: { id: pickup.requestId },
+          select: { scheduledAt: true },
+        });
+
+        await tx.pickupRequest.update({
+          where: {
+            id: pickup.requestId,
+          },
+          data: {
+            status: PickupRequestStatus.COMPLETED,
+            scheduledAt: request.scheduledAt ?? now,
+          },
+        });
+      } else {
+        await tx.pickupRequest.create({
+          data: {
+            boxId,
+            status: PickupRequestStatus.COMPLETED,
+            scheduledAt: now,
+          },
+        });
+      }
+
+      // Cancel any other open request for the same box.
       await tx.pickupRequest.updateMany({
         where: {
           boxId,
-          status: PickupRequestStatus.PENDING,
+          status: {
+            in: [
+              PickupRequestStatus.PENDING,
+              PickupRequestStatus.SCHEDULED,
+            ],
+          },
         },
         data: {
           status: PickupRequestStatus.CANCELLED,
