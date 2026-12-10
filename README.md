@@ -3,6 +3,25 @@
 
 
 
+## Run locally
+
+Needs Node 22+ and Docker.
+
+```bash
+cp .env.example .env          # then set ACCESS_TOKEN_SECRET and the ADMIN_* values
+docker compose up -d          # Postgres 17 on localhost:55432
+npm ci
+npx prisma migrate deploy     # apply all migrations
+npm run db:seed               # demo data; safe to run again
+npm run start:dev             # http://localhost:3000/api
+```
+
+- Uploaded and seeded images are served from `http://localhost:3000/uploads/...`.
+- Demo parent: `parent@sharnaqa.test` / `Parent1234`. Two more demo parents,
+  `laila@sharnaqa.test` and `salma@sharnaqa.test`, use the same password.
+- Running the seed again resets the demo parents' data and the seed items to
+  their starting state. Other users and items are not touched.
+- `npm test` runs the unit tests, `npm run lint` runs oxlint.
 
 ## Entity Relationship Diagram (ERD)
 
