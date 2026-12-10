@@ -112,6 +112,15 @@ export class ClothingItemController {
     return this.service.update(id, dto);
   }
 
+  @Delete(':id/images/:imageId')
+  @Roles(enumRoles.ADMIN)
+  removeImage(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('imageId', ParseIntPipe) imageId: number,
+  ) {
+    return this.service.removeImage(id, imageId);
+  }
+
   @Delete(':id')
   @Roles(enumRoles.ADMIN)
   remove(@Param('id', ParseIntPipe) id: number) {

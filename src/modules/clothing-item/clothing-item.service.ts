@@ -14,6 +14,7 @@ import {
 } from './dto/create-clothing-item.dto.js';
 import { ItemQueryDto } from './dto/item-query.dto.js';
 import { buildItemListWhere } from './item-filters.js';
+import { itemImageFilePath } from './item-images.js';
 import { PrismaService } from '../../prisma/prismaService.js';
 
 @Injectable()
@@ -116,6 +117,49 @@ export class ClothingItemService {
       await this.deleteLocalFiles(files);
       throw error;
     }
+  }
+
+  // Admin: delete one image of an item and return the item.
+  async removeImage(id: number, imageId: number) {
+    const image = await this.prisma.clothingItemImage.findFirst({
+      where: {
+        id: imageId,
+        clothingItemId: id,
+      },
+      select: {
+        id: true,
+        imageUrl: true,
+      },
+    });
+
+    if (!image) {
+      throw new NotFoundException('Image not found');
+    }
+
+    await this.prisma.clothingItemImage.delete({
+      where: { id: image.id },
+    });
+
+    // The seed and trade-in approval can point several rows at one
+    // file, so the file goes only when nothing else uses it.
+    const filePath = itemImageFilePath(image.imageUrl);
+
+    if (filePath) {
+      const [itemImages, tradeInImages] = await Promise.all([
+        this.prisma.clothingItemImage.count({
+          where: { imageUrl: image.imageUrl },
+        }),
+        this.prisma.tradeInImage.count({
+          where: { imageUrl: image.imageUrl },
+        }),
+      ]);
+
+      if (itemImages === 0 && tradeInImages === 0) {
+        await unlink(filePath).catch(() => undefined);
+      }
+    }
+
+    return this.findOne(id);
   }
 
   async findAll(query: ItemQueryDto) {
