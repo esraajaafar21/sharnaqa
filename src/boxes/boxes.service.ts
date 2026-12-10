@@ -11,6 +11,10 @@ import { CreateBoxDto } from './dto/create-box.dto.js';
 import { UpdateBoxItemsDto } from './dto/update-box.dto.js';
 import { PrismaService } from '../prisma/prismaService.js';
 import { BOX_ITEMS_INCLUDE } from './box-items.include.js';
+import {
+  DELIVERY_SUBSCRIPTION_SELECT,
+  boxDeliveryAddress,
+} from './box-delivery-address.js';
 
 @Injectable()
 export class BoxesService {
@@ -258,6 +262,9 @@ export class BoxesService {
           where,
           include: {
             boxItems: BOX_ITEMS_INCLUDE,
+            subscription: {
+              select: DELIVERY_SUBSCRIPTION_SELECT,
+            },
           },
           orderBy: [
             {
@@ -277,7 +284,10 @@ export class BoxesService {
       ]);
 
     return {
-      data: boxes,
+      data: boxes.map(({ subscription, ...box }) => ({
+        ...box,
+        deliveryAddress: boxDeliveryAddress(subscription),
+      })),
       pagination: {
         total,
         page,
@@ -304,7 +314,9 @@ export class BoxesService {
         },
         include: {
           boxItems: BOX_ITEMS_INCLUDE,
-          subscription: true,
+          subscription: {
+            include: DELIVERY_SUBSCRIPTION_SELECT,
+          },
         },
       });
 
@@ -312,7 +324,16 @@ export class BoxesService {
       throw new NotFoundException('Box not found');
     }
 
-    return box;
+    const {
+      subscription: { checkout, user, ...subscription },
+      ...rest
+    } = box;
+
+    return {
+      ...rest,
+      subscription,
+      deliveryAddress: boxDeliveryAddress({ checkout, user }),
+    };
   }
 
   // Update box items before shipping (Parent).

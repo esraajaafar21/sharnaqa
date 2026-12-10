@@ -475,7 +475,7 @@ async function createPaidCheckout(
     createdAt: Date;
     shippingFee?: number;
     area?: { id: number; governorate: string; area: string };
-    recipient?: { name: string; phone: string; address: string };
+    recipient?: { name: string; phone: string; address: string; time?: string };
   },
 ) {
   const checkout = await prisma.checkout.create({
@@ -492,6 +492,7 @@ async function createPaidCheckout(
       recipientName: input.recipient?.name ?? null,
       deliveryPhone: input.recipient?.phone ?? null,
       detailedAddress: input.recipient?.address ?? null,
+      preferredDeliveryTime: input.recipient?.time ?? null,
     },
   });
 
@@ -533,12 +534,20 @@ async function createSubscription(
     plan: { id: number; monthlyPrice: number; durationMonths: number };
     startDate: Date;
     paidCycles: number;
+    // The first box address given at checkout. Without it the boxes
+    // fall back to the profile address.
+    delivery?: {
+      area: { id: number; governorate: string; area: string };
+      recipient: { name: string; phone: string; address: string; time?: string };
+    };
   },
 ) {
   const checkout = await createPaidCheckout(prisma, {
     userId: input.userId,
     total: input.plan.monthlyPrice,
     createdAt: input.startDate,
+    area: input.delivery?.area,
+    recipient: input.delivery?.recipient,
   });
 
   const subscription = await prisma.subscription.create({
@@ -655,6 +664,16 @@ async function seedDemoActivity(prisma: Db, ctx: ActivityContext) {
     plan: plans['الباقة الفضية'],
     startDate: silverStart,
     paidCycles: 4,
+    // Boxes go to the grandmother, not to the profile address.
+    delivery: {
+      area: areas['المالكي'],
+      recipient: {
+        name: 'هدى الأحمد',
+        phone: '0944444444',
+        address: 'شارع أبو رمانة، بناء 7، الطابق الثاني',
+        time: 'مساءً بعد الساعة 5',
+      },
+    },
   });
 
   await createBox(prisma, { subscriptionId: silver.id, cycleNumber: 1, status: 'RETURNED', createdAt: silverStart, itemIds: [item('g3'), item('n1')] });

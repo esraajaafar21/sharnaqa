@@ -21,6 +21,10 @@ import { paginationMeta } from '../common/utils/pagination.js';
 import { AdminBoxesQueryDto } from './dto/admin-boxes-query.dto.js';
 import { monthRange, parseBoxId } from './box-filters.js';
 import { BOX_ITEMS_INCLUDE } from '../boxes/box-items.include.js';
+import {
+  DELIVERY_SUBSCRIPTION_SELECT,
+  boxDeliveryAddress,
+} from '../boxes/box-delivery-address.js';
 import { pickupToComplete } from './box-return.js';
 
 import { SchedulePickupDto } from './dto/schedule-pickup.dto.js';
@@ -52,13 +56,7 @@ export class ShippingService {
         deliveredAt: true,
         returnedAt: true,
         subscription: {
-          select: {
-            user: {
-              select: {
-                address: true,
-              },
-            },
-          },
+          select: DELIVERY_SUBSCRIPTION_SELECT,
         },
         pickupRequests: {
           orderBy: {
@@ -87,6 +85,7 @@ export class ShippingService {
       deliveredAt: box.deliveredAt,
       returnedAt: box.returnedAt,
       address: box.subscription.user.address,
+      deliveryAddress: boxDeliveryAddress(box.subscription),
       pickupRequest: latestPickupRequest
         ? {
             status: latestPickupRequest.status,
@@ -561,9 +560,15 @@ export class ShippingService {
           subscription: {
             select: {
               id: true,
-              user: { select: { id: true, name: true } },
+              user: {
+                select: {
+                  id: true,
+                  ...DELIVERY_SUBSCRIPTION_SELECT.user.select,
+                },
+              },
               child: { select: { id: true, name: true, birthDate: true } },
               plan: { select: { id: true, name: true } },
+              checkout: DELIVERY_SUBSCRIPTION_SELECT.checkout,
             },
           },
           boxItems: BOX_ITEMS_INCLUDE,
@@ -576,10 +581,21 @@ export class ShippingService {
       this.prisma.clothingBox.count({ where }),
     ]);
 
-    const data = rows.map(({ exchangedFromBox, ...box }) => ({
-      ...box,
-      hasOpenExchange: exchangedFromBox.length > 0,
-    }));
+    const data = rows.map(
+      ({
+        exchangedFromBox,
+        subscription: { checkout, user, ...subscription },
+        ...box
+      }) => ({
+        ...box,
+        subscription: {
+          ...subscription,
+          user: { id: user.id, name: user.name },
+        },
+        deliveryAddress: boxDeliveryAddress({ checkout, user }),
+        hasOpenExchange: exchangedFromBox.length > 0,
+      }),
+    );
 
     return {
       data,
