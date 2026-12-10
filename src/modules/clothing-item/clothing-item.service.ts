@@ -13,9 +13,8 @@ import {
   UpdateClothingItemDto,
 } from './dto/create-clothing-item.dto.js';
 import { ItemQueryDto } from './dto/item-query.dto.js';
+import { buildItemListWhere } from './item-filters.js';
 import { PrismaService } from '../../prisma/prismaService.js';
-
-import { Prisma } from '../../generated/prisma/client.js';
 
 @Injectable()
 export class ClothingItemService {
@@ -123,33 +122,9 @@ export class ClothingItemService {
     const {
       page = 1,
       limit = 10,
-      status,
-      category,
-      size,
-      search,
     } = query;
 
-    const where: Prisma.ClothingItemWhereInput = {
-      ...(status && { status }),
-      ...(category && {
-        category: {
-          contains: category,
-          mode: 'insensitive',
-        },
-      }),
-      ...(size && {
-        size: {
-          equals: size,
-          mode: 'insensitive',
-        },
-      }),
-      ...(search && {
-        OR: [
-          { name: { contains: search, mode: 'insensitive' } },
-          { brand: { contains: search, mode: 'insensitive' } },
-        ],
-      }),
-    };
+    const where = buildItemListWhere(query);
 
     const skip = (page - 1) * limit;
 
