@@ -3,8 +3,9 @@
 //
 // - The admin comes from ADMIN_*; an existing admin is kept.
 // - Plans and delivery areas are upserted by their unique names.
-// - Seed clothing items are found by name and updated in place, so their
-//   ids stay stable. Their images are copied from prisma/seed-assets.
+// - Seed clothing items are found by their current or former name and
+//   updated in place, so their ids stay stable. Their images are copied
+//   from prisma/seed-assets.
 // - Everything owned by the three demo parents (checkouts, payments,
 //   wallet transactions, purchases, rentals, subscriptions, boxes,
 //   exchanges, trade-ins, cart, children) is deleted and created again.
@@ -94,6 +95,7 @@ const DELIVERY_AREAS: Array<[string, string, number]> = [
 interface SeedItem {
   key: string;
   name: string;
+  formerNames?: string[];
   description: string;
   brand: string;
   color: string;
@@ -105,48 +107,54 @@ interface SeedItem {
   images: string[];
 }
 
+// Each item's name, category and colour follow its photo. Rentable items
+// (rentPrice > 0) are all occasion clothes. `formerNames` lets a renamed
+// item keep its row (and id) on databases seeded before the rename.
+// No seed photo shows an accessory, so the accessories category has no
+// seed items.
 const ITEMS: SeedItem[] = [
   // girls
-  { key: 'g1', name: 'فستان قطني بأزهار وردية', description: 'فستان قطني خفيف بنقشة أزهار، مناسب للربيع والصيف.', brand: 'زارا كيدز', color: 'pink', category: 'girls', size: 'SIZE_4Y', condition: 'LIKE_NEW', salePrice: 65000, rentPrice: 0, images: ['cloth1.png', 'cloth2.png'] },
-  { key: 'g2', name: 'بلوزة صوف بأكمام منفوخة', description: 'بلوزة صوف ناعمة بأكمام منفوخة، دافئة وأنيقة.', brand: 'إتش آند إم', color: 'beige', category: 'girls', size: 'SIZE_5Y', condition: 'GOOD', salePrice: 45000, rentPrice: 0, images: ['cloth2.png'] },
-  { key: 'g3', name: 'تنورة جينز بحزام قماشي', description: 'تنورة جينز مريحة مع حزام قماشي قابل للتعديل.', brand: 'ليفايز كيدز', color: 'blue', category: 'girls', size: 'SIZE_6Y', condition: 'LIKE_NEW', salePrice: 40000, rentPrice: 0, images: ['girlboy.png'] },
-  { key: 'g4', name: 'جاكيت شتوي مبطن', description: 'جاكيت مبطن مقاوم للمطر مع قبعة.', brand: 'مذركير', color: 'red', category: 'girls', size: 'SIZE_4Y', condition: 'NEW', salePrice: 120000, rentPrice: 15000, images: ['mother.png'] },
-  { key: 'g5', name: 'طقم رياضي قطني', description: 'طقم رياضي من قطعتين للعب والنشاطات اليومية.', brand: 'أديداس كيدز', color: 'multi', category: 'girls', size: 'SIZE_7Y', condition: 'GOOD', salePrice: 55000, rentPrice: 0, images: ['login22.png'] },
-  { key: 'g6', name: 'فستان كتان صيفي', description: 'فستان كتان أبيض بقصة بسيطة ومريحة.', brand: 'شرنقة', color: 'white', category: 'girls', size: 'SIZE_3Y', condition: 'LIKE_NEW', salePrice: 50000, rentPrice: 0, images: ['cloth1.png'] },
-  { key: 'g7', name: 'كنزة محبوكة بنقشة قلوب', description: 'كنزة محبوكة ناعمة بنقشة قلوب صغيرة.', brand: 'بيبي لاند', color: 'pink', category: 'girls', size: 'SIZE_4Y', condition: 'GOOD', salePrice: 38000, rentPrice: 0, images: ['cloth2.png'] },
-  { key: 'g8', name: 'بنطال قطني مريح', description: 'بنطال قطني بخصر مطاطي يناسب اللعب.', brand: 'كارترز', color: 'green', category: 'girls', size: 'SIZE_4Y', condition: 'LIKE_NEW', salePrice: 32000, rentPrice: 0, images: ['girlboy.png'] },
-  { key: 'g9', name: 'كنزة قطنية مقلمة', description: 'كنزة قطنية بخطوط ملونة وأكمام طويلة.', brand: 'كارترز', color: 'multi', category: 'girls', size: 'SIZE_4Y', condition: 'GOOD', salePrice: 30000, rentPrice: 0, images: ['cloth2.png'] },
-  { key: 'g10', name: 'فستان شتوي مخملي', description: 'فستان مخملي دافئ لأيام الشتاء والمناسبات العائلية.', brand: 'مذركير', color: 'red', category: 'girls', size: 'SIZE_4Y', condition: 'LIKE_NEW', salePrice: 70000, rentPrice: 0, images: ['mother.png'] },
+  { key: 'g1', formerNames: ['فستان قطني بأزهار وردية'], name: 'فستان قطني بياقة دانتيل', description: 'فستان قطني بلون وردي فاتح بياقة دانتيل وأكمام منفوخة وحزام بفيونكة.', brand: 'زارا كيدز', color: 'pink', category: 'girls', size: 'SIZE_4Y', condition: 'LIKE_NEW', salePrice: 65000, rentPrice: 0, images: ['cloth2.png'] },
+  { key: 'g2', formerNames: ['بلوزة صوف بأكمام منفوخة'], name: 'كنزة صوف محبوكة بأزرار خشبية', description: 'كنزة صوف خضراء محبوكة بنقشة ضفائر وأزرار خشبية، دافئة وناعمة.', brand: 'إتش آند إم', color: 'green', category: 'girls', size: 'SIZE_5Y', condition: 'GOOD', salePrice: 45000, rentPrice: 0, images: ['cloth3.png'] },
+  { key: 'g3', formerNames: ['تنورة جينز بحزام قماشي'], name: 'فستان مخملي بياقة دانتيل', description: 'فستان مخملي أخضر بأكمام طويلة وياقة دانتيل وفيونكة على الخصر.', brand: 'مذركير', color: 'green', category: 'girls', size: 'SIZE_6Y', condition: 'LIKE_NEW', salePrice: 55000, rentPrice: 0, images: ['rent.png'] },
+  { key: 'g4', formerNames: ['جاكيت شتوي مبطن'], name: 'فستان أورجانزا مطرز بالورود', description: 'فستان أورجانزا وردي بتطريز ورود ناعم وأكمام كشكش.', brand: 'مونسون كيدز', color: 'pink', category: 'girls', size: 'SIZE_4Y', condition: 'NEW', salePrice: 90000, rentPrice: 0, images: ['rent1.png'] },
+  { key: 'g5', formerNames: ['طقم رياضي قطني'], name: 'فستان تول مطرز بالورود', description: 'فستان تول أخضر بتطريز ورود ملونة وأكمام قصيرة.', brand: 'لا بيتيت', color: 'green', category: 'girls', size: 'SIZE_7Y', condition: 'GOOD', salePrice: 85000, rentPrice: 0, images: ['rent4.png'] },
+  { key: 'g6', name: 'فستان كتان صيفي', description: 'فستان صيفي بلون خوخي بياقة دانتيل وأكمام قصيرة منفوخة.', brand: 'شرنقة', color: 'pink', category: 'girls', size: 'SIZE_3Y', condition: 'LIKE_NEW', salePrice: 50000, rentPrice: 0, images: ['cloth2.png'] },
+  { key: 'g7', formerNames: ['كنزة محبوكة بنقشة قلوب'], name: 'كارديغان محبوك بنقشة ضفائر', description: 'كارديغان محبوك بلون أخضر هادئ بنقشة ضفائر وأزرار خشبية.', brand: 'بيبي لاند', color: 'green', category: 'girls', size: 'SIZE_4Y', condition: 'GOOD', salePrice: 38000, rentPrice: 0, images: ['cloth3.png'] },
+  { key: 'g8', formerNames: ['بنطال قطني مريح'], name: 'فستان أورجانزا وردي بأكمام كشكش', description: 'فستان أورجانزا وردي مطرز بالورود بأكمام كشكش، للزيارات والمناسبات الصغيرة.', brand: 'كارترز', color: 'pink', category: 'girls', size: 'SIZE_4Y', condition: 'LIKE_NEW', salePrice: 70000, rentPrice: 0, images: ['rent1.png'] },
+  { key: 'g9', formerNames: ['كنزة قطنية مقلمة'], name: 'فستان قطني بأكمام منفوخة', description: 'فستان قطني وردي فاتح بأكمام منفوخة وياقة دانتيل بيضاء.', brand: 'كارترز', color: 'pink', category: 'girls', size: 'SIZE_4Y', condition: 'GOOD', salePrice: 40000, rentPrice: 0, images: ['cloth2.png'] },
+  { key: 'g10', name: 'فستان شتوي مخملي', description: 'فستان مخملي أخضر دافئ بياقة دانتيل لأيام الشتاء والمناسبات العائلية.', brand: 'مذركير', color: 'green', category: 'girls', size: 'SIZE_4Y', condition: 'LIKE_NEW', salePrice: 70000, rentPrice: 0, images: ['rent.png'] },
   // boys
-  { key: 'b1', name: 'قميص كاروه بأكمام طويلة', description: 'قميص قطني بنقشة كاروه، مناسب للمدرسة والطلعات.', brand: 'زارا كيدز', color: 'blue', category: 'boys', size: 'SIZE_5Y', condition: 'LIKE_NEW', salePrice: 42000, rentPrice: 0, images: ['cloth3.png'] },
-  { key: 'b2', name: 'بنطال جينز مرن', description: 'جينز مرن بخصر قابل للتعديل.', brand: 'ليفايز كيدز', color: 'blue', category: 'boys', size: 'SIZE_6Y', condition: 'GOOD', salePrice: 48000, rentPrice: 0, images: ['cloth4.png'] },
-  { key: 'b3', name: 'هودي قطني بطبعة ديناصور', description: 'هودي قطني دافئ بطبعة ديناصور محببة للأطفال.', brand: 'إتش آند إم', color: 'green', category: 'boys', size: 'SIZE_4Y', condition: 'LIKE_NEW', salePrice: 52000, rentPrice: 12000, images: ['playing.png'] },
-  { key: 'b4', name: 'جاكيت جلد صناعي', description: 'جاكيت جلد صناعي بتصميم عصري وبطانة ناعمة.', brand: 'مانغو كيدز', color: 'black', category: 'boys', size: 'SIZE_8Y', condition: 'NEW', salePrice: 135000, rentPrice: 18000, images: ['girlboy.png'] },
-  { key: 'b5', name: 'طقم شورت وتيشرت', description: 'طقم صيفي من شورت وتيشرت قطني.', brand: 'كارترز', color: 'yellow', category: 'boys', size: 'SIZE_3Y', condition: 'GOOD', salePrice: 35000, rentPrice: 0, images: ['cloth3.png'] },
-  { key: 'b6', name: 'كنزة صوف بياقة عالية', description: 'كنزة صوف بياقة عالية للأيام الباردة.', brand: 'بيبي لاند', color: 'beige', category: 'boys', size: 'SIZE_3Y', condition: 'LIKE_NEW', salePrice: 36000, rentPrice: 0, images: ['cloth4.png'] },
-  { key: 'b7', name: 'بيجامة قطنية مخططة', description: 'بيجامة قطنية ناعمة بخطوط زرقاء.', brand: 'كارترز', color: 'blue', category: 'boys', size: 'SIZE_3Y', condition: 'GOOD', salePrice: 28000, rentPrice: 0, images: ['playing.png'] },
+  { key: 'b1', formerNames: ['قميص كاروه بأكمام طويلة'], name: 'قميص كتان بأكمام طويلة', description: 'قميص كتان بيج بأزرار أمامية وأكمام طويلة، مناسب للمدرسة والطلعات.', brand: 'زارا كيدز', color: 'beige', category: 'boys', size: 'SIZE_5Y', condition: 'LIKE_NEW', salePrice: 42000, rentPrice: 0, images: ['playing.png'] },
+  { key: 'b2', formerNames: ['بنطال جينز مرن'], name: 'بنطال قطني أخضر بخصر مطاطي', description: 'بنطال قطني أخضر مريح بخصر مطاطي يناسب اللعب.', brand: 'كارترز', color: 'green', category: 'boys', size: 'SIZE_6Y', condition: 'GOOD', salePrice: 32000, rentPrice: 0, images: ['playing.png'] },
+  { key: 'b3', formerNames: ['هودي قطني بطبعة ديناصور'], name: 'جاكيت بقبعة وسحاب', description: 'جاكيت خفيف بلون زيتي بقبعة وسحاب وجيوب جانبية.', brand: 'إتش آند إم', color: 'green', category: 'boys', size: 'SIZE_4Y', condition: 'LIKE_NEW', salePrice: 52000, rentPrice: 0, images: ['cloth4.png'] },
+  { key: 'b4', formerNames: ['جاكيت جلد صناعي'], name: 'جاكيت خفيف مقاوم للمطر', description: 'جاكيت زيتي مقاوم للمطر بقبعة وأكمام مطاطية.', brand: 'مانغو كيدز', color: 'green', category: 'boys', size: 'SIZE_8Y', condition: 'NEW', salePrice: 80000, rentPrice: 0, images: ['cloth4.png'] },
+  { key: 'b5', formerNames: ['طقم شورت وتيشرت'], name: 'طقم قميص وشورت مع حمالات', description: 'قميص أبيض وشورت بلون القرميد مع حمالات وببيون.', brand: 'كارترز', color: 'multi', category: 'boys', size: 'SIZE_3Y', condition: 'GOOD', salePrice: 60000, rentPrice: 0, images: ['rent2.png'] },
+  { key: 'b6', formerNames: ['كنزة صوف بياقة عالية'], name: 'كنزة صوف بأزرار خشبية للأولاد', description: 'كنزة صوف محبوكة خضراء بأزرار خشبية للأيام الباردة.', brand: 'بيبي لاند', color: 'green', category: 'boys', size: 'SIZE_3Y', condition: 'LIKE_NEW', salePrice: 36000, rentPrice: 0, images: ['cloth3.png'] },
+  { key: 'b7', formerNames: ['بيجامة قطنية مخططة'], name: 'طقم كتان قميص وبنطال', description: 'طقم من قميص كتان بيج وبنطال قطني أخضر، مريح للعب.', brand: 'كارترز', color: 'beige', category: 'boys', size: 'SIZE_3Y', condition: 'GOOD', salePrice: 45000, rentPrice: 0, images: ['playing.png'] },
   // newborn
-  { key: 'n1', name: 'أفرول قطني ناعم', description: 'أفرول قطني بأزرار أمامية لسهولة التبديل.', brand: 'مذركير', color: 'white', category: 'newborn', size: 'SIZE_0_3M', condition: 'NEW', salePrice: 30000, rentPrice: 0, images: ['cloth1.png'] },
-  { key: 'n2', name: 'طقم ولادة ثلاث قطع', description: 'طقم ولادة من ثلاث قطع مع قبعة صغيرة.', brand: 'بيبي لاند', color: 'beige', category: 'newborn', size: 'SIZE_3_6M', condition: 'NEW', salePrice: 55000, rentPrice: 0, images: ['mother.png'] },
-  { key: 'n3', name: 'بطانية أطفال محبوكة', description: 'بطانية محبوكة يدوياً، ناعمة على بشرة الطفل.', brand: 'شرنقة', color: 'pink', category: 'newborn', size: 'SIZE_6_9M', condition: 'LIKE_NEW', salePrice: 40000, rentPrice: 0, images: ['cloth4.png'] },
-  { key: 'n4', name: 'بودي بأكمام طويلة (عبوة 3)', description: 'ثلاث قطع بودي قطنية بألوان مختلفة.', brand: 'كارترز', color: 'multi', category: 'newborn', size: 'SIZE_9_12M', condition: 'NEW', salePrice: 33000, rentPrice: 0, images: ['cloth1.png'] },
+  { key: 'n1', name: 'أفرول قطني ناعم', description: 'أفرول بيج بأكمام قصيرة وأزرار أمامية لسهولة التبديل.', brand: 'مذركير', color: 'beige', category: 'newborn', size: 'SIZE_0_3M', condition: 'NEW', salePrice: 30000, rentPrice: 0, images: ['cloth1.png'] },
+  { key: 'n2', formerNames: ['طقم ولادة ثلاث قطع'], name: 'مجموعة ملابس مواليد قطنية', description: 'مجموعة قطع قطنية مطوية بألوان هادئة للمولود الجديد.', brand: 'بيبي لاند', color: 'multi', category: 'newborn', size: 'SIZE_3_6M', condition: 'NEW', salePrice: 55000, rentPrice: 0, images: ['sell.jpg'] },
+  { key: 'n3', formerNames: ['بطانية أطفال محبوكة'], name: 'أفرول كتان بأكمام قصيرة', description: 'أفرول كتان بيج بأزرار خشبية وأطراف مطاطية.', brand: 'شرنقة', color: 'beige', category: 'newborn', size: 'SIZE_6_9M', condition: 'LIKE_NEW', salePrice: 32000, rentPrice: 0, images: ['cloth1.png'] },
+  { key: 'n4', name: 'بودي بأكمام طويلة (عبوة 3)', description: 'ثلاث قطع بودي قطنية بألوان مختلفة.', brand: 'كارترز', color: 'multi', category: 'newborn', size: 'SIZE_9_12M', condition: 'NEW', salePrice: 33000, rentPrice: 0, images: ['sell.jpg'] },
   // shoes
-  { key: 's1', name: 'حذاء رياضي خفيف', description: 'حذاء رياضي خفيف بنعل مرن.', brand: 'نايكي كيدز', color: 'white', category: 'shoes', size: 'SIZE_5Y', condition: 'LIKE_NEW', salePrice: 60000, rentPrice: 0, images: ['sell.jpg'] },
-  { key: 's2', name: 'صندل جلدي صيفي', description: 'صندل جلدي مريح بلاصق سهل.', brand: 'كلاركس', color: 'beige', category: 'shoes', size: 'SIZE_3Y', condition: 'GOOD', salePrice: 35000, rentPrice: 0, images: ['playing.png'] },
-  { key: 's3', name: 'حذاء مناسبات لامع', description: 'حذاء لامع يكمل إطلالة المناسبات.', brand: 'شرنقة', color: 'black', category: 'shoes', size: 'SIZE_6Y', condition: 'LIKE_NEW', salePrice: 45000, rentPrice: 8000, images: ['sell.jpg'] },
-  // accessories
-  { key: 'a1', name: 'قبعة شمس قطنية', description: 'قبعة قطنية واسعة تحمي من الشمس.', brand: 'زارا كيدز', color: 'yellow', category: 'accessories', size: 'SIZE_4Y', condition: 'NEW', salePrice: 18000, rentPrice: 0, images: ['sell.jpg'] },
-  { key: 'a2', name: 'حقيبة ظهر صغيرة', description: 'حقيبة ظهر خفيفة للروضة والنزهات.', brand: 'إتش آند إم', color: 'pink', category: 'accessories', size: 'SIZE_5Y', condition: 'LIKE_NEW', salePrice: 30000, rentPrice: 0, images: ['login22.png'] },
-  { key: 'a3', name: 'طقم ربطات شعر', description: 'طقم ربطات وإكسسوارات شعر بألوان مرحة.', brand: 'شرنقة', color: 'multi', category: 'accessories', size: 'SIZE_4Y', condition: 'NEW', salePrice: 12000, rentPrice: 0, images: ['login22.png'] },
+  { key: 's1', formerNames: ['حذاء رياضي خفيف'], name: 'حذاء باليرينا بفيونكة', description: 'حذاء باليرينا بلون كريمي بفيونكة صغيرة ونعل مرن.', brand: 'كلاركس', color: 'white', category: 'shoes', size: 'SIZE_5Y', condition: 'LIKE_NEW', salePrice: 40000, rentPrice: 0, images: ['rent5.png'] },
+  // Was a pair of sandals; no seed photo shows sandals.
+  { key: 's2', formerNames: ['صندل جلدي صيفي'], name: 'رومبر كتان بأزرار خشبية', description: 'رومبر كتان بيج بأكمام قصيرة، خفيف لأيام الصيف.', brand: 'شرنقة', color: 'beige', category: 'newborn', size: 'SIZE_3_6M', condition: 'GOOD', salePrice: 28000, rentPrice: 0, images: ['cloth1.png'] },
+  { key: 's3', formerNames: ['حذاء مناسبات لامع'], name: 'حذاء مناسبات بفيونكة لؤلؤ', description: 'حذاء كريمي ناعم بفيونكة مزينة باللؤلؤ يكمل إطلالة المناسبات.', brand: 'شرنقة', color: 'white', category: 'shoes', size: 'SIZE_6Y', condition: 'LIKE_NEW', salePrice: 45000, rentPrice: 0, images: ['rent5.png'] },
+  // Were accessories (hat, backpack, hair ties); no seed photo shows one.
+  { key: 'a1', formerNames: ['قبعة شمس قطنية'], name: 'بدلة كتان بيج', description: 'بدلة كتان بيج من جاكيت وبنطال مع قميص أبيض.', brand: 'زارا كيدز', color: 'beige', category: 'boys', size: 'SIZE_5Y', condition: 'LIKE_NEW', salePrice: 110000, rentPrice: 0, images: ['rent3.png'] },
+  { key: 'a2', formerNames: ['حقيبة ظهر صغيرة'], name: 'طقم هدية للمولود الجديد', description: 'طقم هدية من قطع قطنية مطوية وسلة صغيرة للمولود الجديد.', brand: 'شرنقة', color: 'multi', category: 'newborn', size: 'SIZE_0_3M', condition: 'NEW', salePrice: 75000, rentPrice: 0, images: ['sell.jpg'] },
+  { key: 'a3', formerNames: ['طقم ربطات شعر'], name: 'جاكيت كاكي للمدرسة', description: 'جاكيت كاكي خفيف بقبعة وسحاب، مناسب لطريق المدرسة.', brand: 'إتش آند إم', color: 'green', category: 'boys', size: 'SIZE_6Y', condition: 'GOOD', salePrice: 48000, rentPrice: 0, images: ['cloth4.png'] },
   // occasion (rental pages)
-  { key: 'o1', name: 'فستان أميرات منفوش', description: 'فستان منفوش بطبقات تول، مثالي لأعياد الميلاد.', brand: 'شرنقة', color: 'pink', category: 'occasion', size: 'SIZE_5Y', condition: 'LIKE_NEW', salePrice: 0, rentPrice: 25000, images: ['rent1.png', 'rent.png'] },
-  { key: 'o2', name: 'فستان سهرة بالدانتيل', description: 'فستان دانتيل أبيض بتفاصيل ناعمة للمناسبات الخاصة.', brand: 'لا بيتيت', color: 'white', category: 'occasion', size: 'SIZE_7Y', condition: 'LIKE_NEW', salePrice: 180000, rentPrice: 30000, images: ['rent2.png'] },
-  { key: 'o3', name: 'فستان عيد بتطريز ذهبي', description: 'فستان أحمر بتطريز ذهبي يدوي للأعياد.', brand: 'شرنقة', color: 'red', category: 'occasion', size: 'SIZE_6Y', condition: 'GOOD', salePrice: 0, rentPrice: 22000, images: ['rent3.png'] },
-  { key: 'o4', name: 'فستان حفلة بالتول', description: 'فستان تول بلون بيج هادئ مع حزام ساتان.', brand: 'مونسون كيدز', color: 'beige', category: 'occasion', size: 'SIZE_4Y', condition: 'LIKE_NEW', salePrice: 150000, rentPrice: 28000, images: ['rent4.png'] },
-  { key: 'o5', name: 'بدلة رسمية ثلاث قطع', description: 'بدلة رسمية مع صدرية وربطة عنق.', brand: 'شرنقة', color: 'black', category: 'occasion', size: 'SIZE_6Y', condition: 'LIKE_NEW', salePrice: 0, rentPrice: 24000, images: ['rent5.png'] },
-  { key: 'o6', name: 'بدلة سموكن مع ببيون', description: 'بدلة سموكن كحلية مع ببيون للحفلات.', brand: 'لا بيتيت', color: 'blue', category: 'occasion', size: 'SIZE_8Y', condition: 'GOOD', salePrice: 160000, rentPrice: 26000, images: ['rent.png'] },
-  { key: 'o7', name: 'فستان إشبينة أبيض', description: 'فستان أبيض بسيط للأعراس والمناسبات.', brand: 'مونسون كيدز', color: 'white', category: 'occasion', size: 'SIZE_3Y', condition: 'NEW', salePrice: 0, rentPrice: 20000, images: ['rent1.png'] },
-  { key: 'o8', name: 'عباية تقليدية مطرزة', description: 'عباية تقليدية بتطريز أخضر للمناسبات التراثية.', brand: 'شرنقة', color: 'green', category: 'occasion', size: 'SIZE_5Y', condition: 'LIKE_NEW', salePrice: 95000, rentPrice: 18000, images: ['rent2.png'] },
+  { key: 'o1', name: 'فستان أميرات منفوش', description: 'فستان أورجانزا وردي منفوش بتطريز ورود، مثالي لأعياد الميلاد.', brand: 'شرنقة', color: 'pink', category: 'occasion', size: 'SIZE_5Y', condition: 'LIKE_NEW', salePrice: 0, rentPrice: 25000, images: ['rent1.png'] },
+  { key: 'o2', formerNames: ['فستان سهرة بالدانتيل'], name: 'طقم مناسبات ببيون وحمالات', description: 'قميص أبيض وشورت بلون القرميد مع حمالات وببيون للحفلات والأعراس.', brand: 'لا بيتيت', color: 'multi', category: 'occasion', size: 'SIZE_4Y', condition: 'LIKE_NEW', salePrice: 90000, rentPrice: 20000, images: ['rent2.png'] },
+  { key: 'o3', formerNames: ['فستان عيد بتطريز ذهبي'], name: 'فستان عيد مخملي', description: 'فستان مخملي أخضر بياقة دانتيل وفيونكة ساتان للأعياد.', brand: 'شرنقة', color: 'green', category: 'occasion', size: 'SIZE_6Y', condition: 'GOOD', salePrice: 0, rentPrice: 22000, images: ['rent.png'] },
+  { key: 'o4', name: 'فستان حفلة بالتول', description: 'فستان تول أخضر بتطريز ورود ملونة وحزام بفيونكة.', brand: 'مونسون كيدز', color: 'green', category: 'occasion', size: 'SIZE_4Y', condition: 'LIKE_NEW', salePrice: 150000, rentPrice: 28000, images: ['rent4.png'] },
+  { key: 'o5', formerNames: ['بدلة رسمية ثلاث قطع'], name: 'بدلة رسمية بيج', description: 'بدلة رسمية بيج من جاكيت وبنطال مع منديل جيب.', brand: 'شرنقة', color: 'beige', category: 'occasion', size: 'SIZE_6Y', condition: 'LIKE_NEW', salePrice: 0, rentPrice: 24000, images: ['rent3.png'] },
+  { key: 'o6', formerNames: ['بدلة سموكن مع ببيون'], name: 'بدلة كتان للحفلات', description: 'بدلة كتان بيج أنيقة للحفلات والأعراس.', brand: 'لا بيتيت', color: 'beige', category: 'occasion', size: 'SIZE_8Y', condition: 'GOOD', salePrice: 120000, rentPrice: 26000, images: ['rent3.png'] },
+  { key: 'o7', formerNames: ['فستان إشبينة أبيض'], name: 'فستان إشبينة مطرز', description: 'فستان تول أخضر مطرز بالورود للأعراس والمناسبات.', brand: 'مونسون كيدز', color: 'green', category: 'occasion', size: 'SIZE_3Y', condition: 'NEW', salePrice: 0, rentPrice: 20000, images: ['rent4.png'] },
+  { key: 'o8', formerNames: ['عباية تقليدية مطرزة'], name: 'طقم صيفي للمناسبات مع حمالات', description: 'طقم صيفي من قميص أبيض وشورت مع حمالات وببيون للمناسبات النهارية.', brand: 'شرنقة', color: 'multi', category: 'occasion', size: 'SIZE_5Y', condition: 'LIKE_NEW', salePrice: 70000, rentPrice: 18000, images: ['rent2.png'] },
 ];
 
 const DEMO_PARENTS = [
@@ -342,7 +350,7 @@ async function resetDemoActivity(prisma: Db, userIds: number[]) {
   await prisma.tradeIn.deleteMany({ where: mine });
   await prisma.child.deleteMany({ where: mine });
 
-  const seedNames = ITEMS.map((item) => item.name);
+  const seedNames = ITEMS.flatMap(itemNames);
 
   await prisma.clothingItem.updateMany({
     where: {
@@ -388,7 +396,27 @@ async function findBusyItemIds(prisma: Db, ids: number[]): Promise<Set<number>> 
   return busy;
 }
 
+// The current and former names of a seed item.
+function itemNames(item: SeedItem): string[] {
+  return [item.name, ...(item.formerNames ?? [])];
+}
+
+// A name used by two seed items would let one item take over the other's
+// row, so every current and former name must be unique.
+function assertUniqueItemNames() {
+  const seen = new Set<string>();
+
+  for (const name of ITEMS.flatMap(itemNames)) {
+    if (seen.has(name)) {
+      throw new Error(`Seed item name "${name}" is used twice.`);
+    }
+
+    seen.add(name);
+  }
+}
+
 async function seedItems(prisma: Db) {
+  assertUniqueItemNames();
   await mkdir(join(UPLOADS_DIR, 'clothing-item'), { recursive: true });
 
   const files = new Set(ITEMS.flatMap((item) => item.images));
@@ -416,7 +444,7 @@ async function seedItems(prisma: Db) {
     };
 
     const existing = await prisma.clothingItem.findFirst({
-      where: { name: item.name },
+      where: { name: { in: itemNames(item) } },
       orderBy: { id: 'asc' },
       select: { id: true },
     });
@@ -676,7 +704,7 @@ async function seedDemoActivity(prisma: Db, ctx: ActivityContext) {
     },
   });
 
-  await createBox(prisma, { subscriptionId: silver.id, cycleNumber: 1, status: 'RETURNED', createdAt: silverStart, itemIds: [item('g3'), item('n1')] });
+  await createBox(prisma, { subscriptionId: silver.id, cycleNumber: 1, status: 'RETURNED', createdAt: silverStart, itemIds: [item('g3'), item('g2')] });
   await createBox(prisma, { subscriptionId: silver.id, cycleNumber: 2, status: 'DELIVERED', createdAt: addMonths(silverStart, 1), itemIds: [item('g7'), item('g8')] });
   await createBox(prisma, { subscriptionId: silver.id, cycleNumber: 3, status: 'SHIPPED', createdAt: addMonths(silverStart, 2), itemIds: [item('g9')] });
   await createBox(prisma, { subscriptionId: silver.id, cycleNumber: 4, status: 'PREPARING', createdAt: addMonths(silverStart, 3), itemIds: [item('g10')] });
@@ -717,6 +745,9 @@ async function seedDemoActivity(prisma: Db, ctx: ActivityContext) {
       description: 'فستان صيفي قطني بحالة ممتازة، لبسته ابنتي مرتين فقط.',
       size: 'SIZE_4Y',
       condition: 'LIKE_NEW',
+      brand: 'زارا كيدز',
+      category: 'girls',
+      color: 'multi',
       status: 'PENDING',
       images: { create: [{ imageUrl: '/uploads/trade-in/seed-sell.jpg' }] },
     },
