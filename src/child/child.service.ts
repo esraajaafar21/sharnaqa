@@ -30,16 +30,9 @@ private async invalidateChildrenCache(userId: number) {
 
   return child;
 }
+ // Not cached, so a write is always visible on the next read.
  async findAll(userId: number) {
-  const cacheKey = `children-${userId}`;
-
-  const cachedChildren = await this.cacheManager.get(cacheKey);
-
-  if (cachedChildren !== undefined && cachedChildren !== null) {
-    return cachedChildren;
-  }
-
-  const children = await this.prisma.child.findMany({
+  return this.prisma.child.findMany({
     where: {
       userId,
     },
@@ -47,10 +40,6 @@ private async invalidateChildrenCache(userId: number) {
       createdAt: 'desc',
     },
   });
-
-  await this.cacheManager.set(cacheKey, children, 10_000);
-
-  return children;
 }
 
   async findOne(

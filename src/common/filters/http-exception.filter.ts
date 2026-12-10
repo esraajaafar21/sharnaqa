@@ -4,14 +4,18 @@ import {
   ExceptionFilter,
   HttpException,
   HttpStatus,
+  Logger,
 } from '@nestjs/common';
 
 import type { Request, Response } from 'express';
+import { mapPrismaError } from './prisma-error.js';
 
 @Catch()
 export class HttpExceptionFilter
   implements ExceptionFilter
 {
+  private readonly logger = new Logger(HttpExceptionFilter.name);
+
   catch(
     exception: unknown,
     host: ArgumentsHost,
@@ -52,6 +56,20 @@ export class HttpExceptionFilter
         } else if (exceptionMessage) {
           message = exceptionMessage;
         }
+      }
+    } else {
+      const mapped = mapPrismaError(exception);
+
+      if (mapped) {
+        status = mapped.status;
+        message = mapped.message;
+      } else {
+        this.logger.error(
+          `${request.method} ${request.url} failed`,
+          exception instanceof Error
+            ? exception.stack
+            : String(exception),
+        );
       }
     }
 
