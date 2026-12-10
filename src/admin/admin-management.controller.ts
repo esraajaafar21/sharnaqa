@@ -15,6 +15,7 @@ import { Roles } from '../common/decoraters/Roles.decorater.js';
 import { RolesGuard } from '../common/guards/guards.roles.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { CreateAdminDto } from './dto/create-admin.dto.js';
+import { PaginationDto } from '../common/dto/pagination.dto.js';
 import {
   AdminPurchasesQueryDto,
   AdminSearchQueryDto,
@@ -59,8 +60,8 @@ export class AdminManagementController {
   }
 
   @Get('team')
-  team() {
-    return this.service.listTeam();
+  team(@Query() query: PaginationDto) {
+    return this.service.listTeam(query);
   }
 
   @Post('team')

@@ -25,6 +25,7 @@ import {
 } from '../purchase/purchase-rules.js';
 import type { AdminPurchaseStatus } from '../purchase/purchase-rules.js';
 import type { CreateAdminDto } from './dto/create-admin.dto.js';
+import type { PaginationDto } from '../common/dto/pagination.dto.js';
 import type {
   AdminPurchasesQueryDto,
   AdminSearchQueryDto,
@@ -335,18 +336,28 @@ export class AdminManagementService {
 
   // ==================== TEAM ====================
 
-  async listTeam() {
-    return this.prisma.user.findMany({
-      where: { role: Role.ADMIN },
-      orderBy: { id: 'asc' },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        phone: true,
-        createdAt: true,
-      },
-    });
+  async listTeam(query: PaginationDto) {
+    const { page, limit } = query;
+    const where: Prisma.UserWhereInput = { role: Role.ADMIN };
+
+    const [data, total] = await this.prisma.$transaction([
+      this.prisma.user.findMany({
+        where,
+        orderBy: { id: 'asc' },
+        skip: (page - 1) * limit,
+        take: limit,
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          phone: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.user.count({ where }),
+    ]);
+
+    return { data, meta: paginationMeta(total, page, limit) };
   }
 
   async createTeamMember(dto: CreateAdminDto) {

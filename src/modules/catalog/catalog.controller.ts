@@ -19,6 +19,7 @@ import {
   CatalogModeDto,
 } from '../clothing-item/dto/browse-items.dto.js';
 import { RolesGuard } from '../../common/guards/guards.roles.js';
+import { PaginationDto } from '../../common/dto/pagination.dto.js';
 import { enumRoles } from '../../common/enums/enumRoles.js';
 
 @Controller('catalog')
@@ -35,8 +36,8 @@ export class CatalogController {
   @Get('plans/admin/all')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(enumRoles.ADMIN)
-  allPlans() {
-    return this.service.listAllPlans();
+  allPlans(@Query() query: PaginationDto) {
+    return this.service.listAllPlans(query);
   }
 
   @Get('items')

@@ -13,6 +13,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { paginationMeta } from '../../common/utils/pagination.js';
 import { today } from '../../common/utils/dates.js';
 import { BrowseItemsDto } from '../clothing-item/dto/browse-items.dto.js';
+import type { PaginationDto } from '../../common/dto/pagination.dto.js';
 import {
   buildCatalogOrderBy,
   buildCatalogWhere,
@@ -57,10 +58,19 @@ export class CatalogService {
   }
 
   // Admin: every plan, including inactive ones
-  async listAllPlans() {
-    return this.prisma.subscriptionPlan.findMany({
-      orderBy: [{ isActive: 'desc' }, { monthlyPrice: 'asc' }],
-    });
+  async listAllPlans(query: PaginationDto) {
+    const { page, limit } = query;
+
+    const [data, total] = await this.prisma.$transaction([
+      this.prisma.subscriptionPlan.findMany({
+        orderBy: [{ isActive: 'desc' }, { monthlyPrice: 'asc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      this.prisma.subscriptionPlan.count(),
+    ]);
+
+    return { data, meta: paginationMeta(total, page, limit) };
   }
 
   // Create plan
