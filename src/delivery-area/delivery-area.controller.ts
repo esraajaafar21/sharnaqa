@@ -25,9 +25,8 @@ export class DeliveryAreaController {
     private readonly service: DeliveryAreaService,
   ) {}
 
-  // عرض المناطق الفعالة للمستخدم
+  // عرض المناطق الفعالة (عام، بدون تسجيل دخول)
   @Get()
-  @UseGuards(JwtAuthGuard)
   findActive() {
     return this.service.findActive();
   }

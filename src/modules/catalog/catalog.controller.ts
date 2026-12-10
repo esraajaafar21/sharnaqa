@@ -14,8 +14,12 @@ import { JwtAuthGuard } from '../../auth/jwt-auth.guard.js';
 import { Roles } from '../../common/decoraters/Roles.decorater.js';
 import { CatalogService } from './catalog.service.js';
 import { CreatePlanDto, UpdatePlanDto } from './dto/plan.dto.js';
-import { BrowseItemsDto } from '../clothing-item/dto/browse-items.dto.js';
+import {
+  BrowseItemsDto,
+  CatalogModeDto,
+} from '../clothing-item/dto/browse-items.dto.js';
 import { RolesGuard } from '../../common/guards/guards.roles.js';
+import { PaginationDto } from '../../common/dto/pagination.dto.js';
 import { enumRoles } from '../../common/enums/enumRoles.js';
 
 @Controller('catalog')
@@ -28,9 +32,32 @@ export class CatalogController {
     return this.service.listPlans();
   }
 
+  // Admin: every plan, including inactive ones
+  @Get('plans/admin/all')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(enumRoles.ADMIN)
+  allPlans(@Query() query: PaginationDto) {
+    return this.service.listAllPlans(query);
+  }
+
   @Get('items')
   items(@Query() query: BrowseItemsDto) {
     return this.service.browseItems(query);
+  }
+
+  @Get('items/:id')
+  item(@Param('id', ParseIntPipe) id: number) {
+    return this.service.getItem(id);
+  }
+
+  @Get('items/:id/availability')
+  availability(@Param('id', ParseIntPipe) id: number) {
+    return this.service.getAvailability(id);
+  }
+
+  @Get('facets')
+  facets(@Query() query: CatalogModeDto) {
+    return this.service.getFacets(query.mode);
   }
 
   // Admin: Create Plan

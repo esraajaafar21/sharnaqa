@@ -11,7 +11,7 @@ export class CreatePlanDto {
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(1)
-  @Max(10000)
+  @Max(10_000_000)
   monthlyPrice: number;
 
   @Type(() => Number)

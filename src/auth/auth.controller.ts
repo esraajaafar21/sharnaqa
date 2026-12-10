@@ -23,14 +23,15 @@ export class AuthController {
   ) {}
 
   @Post('register')
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
   }
 
   @Post('login')
-  
+
 @HttpCode(HttpStatus.OK)
-@Throttle({ default: { limit: 5, ttl: 60000 } })
+@Throttle({ default: { limit: 20, ttl: 60000 } })
 login(@Body() dto: LoginDto) {
   return this.authService.login(dto);
 }

@@ -1,33 +1,56 @@
 import {
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
   IsPositive,
   IsString,
+  MaxLength,
   Min,
 } from 'class-validator';
 
 import { Type } from 'class-transformer';
-import { ClothingStatus } from '../../../generated/prisma/client.js';
+import { PartialType } from '@nestjs/mapped-types';
+import {
+  ChildClothingSize,
+  ClothingCondition,
+  ClothingStatus,
+} from '../../../generated/prisma/enums.js';
+import {
+  CLOTHING_CATEGORIES,
+  CLOTHING_COLORS,
+} from '../../../common/constants/catalog.js';
 
 export class CreateClothingItemDto {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(150)
   name: string;
 
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
+  @MaxLength(2000)
+  description?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  brand?: string;
+
+  @IsOptional()
+  @IsIn(CLOTHING_COLORS)
+  color?: string;
+
+  @IsIn(CLOTHING_CATEGORIES)
   category: string;
 
-  @IsString()
-  @IsNotEmpty()
-  size: string;
+  @IsEnum(ChildClothingSize)
+  size: ChildClothingSize;
 
-  @IsString()
-  @IsNotEmpty()
-  condition: string;
+  @IsEnum(ClothingCondition)
+  condition: ClothingCondition;
 
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -49,3 +72,7 @@ export class CreateClothingItemDto {
   @IsPositive()
   sourceTradeInId?: number;
 }
+
+export class UpdateClothingItemDto extends PartialType(
+  CreateClothingItemDto,
+) {}

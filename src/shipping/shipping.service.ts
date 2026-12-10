@@ -14,7 +14,14 @@ import {
   PickupRequestStatus,
   CleaningStatus,
   ClothingStatus,
+  SizeExchangeStatus,
 } from '../generated/prisma/enums.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import { paginationMeta } from '../common/utils/pagination.js';
+import { AdminBoxesQueryDto } from './dto/admin-boxes-query.dto.js';
+import { monthRange, parseBoxId } from './box-filters.js';
+import { BOX_ITEMS_INCLUDE } from '../boxes/box-items.include.js';
+import { pickupToComplete } from './box-return.js';
 
 import { SchedulePickupDto } from './dto/schedule-pickup.dto.js';
 
@@ -381,22 +388,27 @@ export class ShippingService {
         );
       }
 
-      const scheduledRequest =
-        await tx.pickupRequest.findFirst({
-          where: {
-            boxId,
-            status: PickupRequestStatus.SCHEDULED,
+      // A scheduled or pending pickup is completed by this return.
+      // Without one, the box came back by hand and a completed pickup
+      // is recorded for it.
+      const openRequests = await tx.pickupRequest.findMany({
+        where: {
+          boxId,
+          status: {
+            in: [
+              PickupRequestStatus.SCHEDULED,
+              PickupRequestStatus.PENDING,
+            ],
           },
-          select: {
-            id: true,
-          },
-        });
+        },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          status: true,
+        },
+      });
 
-      if (!scheduledRequest) {
-        throw new BadRequestException(
-          'The box must have a scheduled pickup before it can be returned',
-        );
-      }
+      const pickup = pickupToComplete(openRequests);
 
       const clothingItemIds = box.boxItems.map(
         (item) => item.clothingItemId,
@@ -450,20 +462,43 @@ export class ShippingService {
         );
       }
 
-      await tx.pickupRequest.update({
-        where: {
-          id: scheduledRequest.id,
-        },
-        data: {
-          status: PickupRequestStatus.COMPLETED,
-        },
-      });
+      const now = new Date();
 
-      // Cancel any other pending request for the same box.
+      if ('requestId' in pickup) {
+        const request = await tx.pickupRequest.findUniqueOrThrow({
+          where: { id: pickup.requestId },
+          select: { scheduledAt: true },
+        });
+
+        await tx.pickupRequest.update({
+          where: {
+            id: pickup.requestId,
+          },
+          data: {
+            status: PickupRequestStatus.COMPLETED,
+            scheduledAt: request.scheduledAt ?? now,
+          },
+        });
+      } else {
+        await tx.pickupRequest.create({
+          data: {
+            boxId,
+            status: PickupRequestStatus.COMPLETED,
+            scheduledAt: now,
+          },
+        });
+      }
+
+      // Cancel any other open request for the same box.
       await tx.pickupRequest.updateMany({
         where: {
           boxId,
-          status: PickupRequestStatus.PENDING,
+          status: {
+            in: [
+              PickupRequestStatus.PENDING,
+              PickupRequestStatus.SCHEDULED,
+            ],
+          },
         },
         data: {
           status: PickupRequestStatus.CANCELLED,
@@ -473,37 +508,82 @@ export class ShippingService {
       return tx.clothingBox.findUnique({
         where: { id: boxId },
         include: {
-          boxItems: {
-            include: {
-              clothingItem: true,
-            },
-          },
+          boxItems: BOX_ITEMS_INCLUDE,
         },
       });
     });
   }
 
-  // Admin: Get all clothing boxes.
-  async getAllBoxes() {
-    return this.prisma.clothingBox.findMany({
-      orderBy: {
-        createdAt: 'desc',
-      },
-      select: {
-        id: true,
-        subscriptionId: true,
-        status: true,
-        shippedAt: true,
-        deliveredAt: true,
-        returnedAt: true,
-        createdAt: true,
-        subscription: {
-          select: {
-            id: true,
-            userId: true,
+  // Admin: Paginated list of clothing boxes with filters.
+  async getAllBoxes(query: AdminBoxesQueryDto) {
+    const { page, limit } = query;
+    const search = query.search?.trim();
+    const boxId = search ? parseBoxId(search) : null;
+
+    const where: Prisma.ClothingBoxWhereInput = {
+      ...(query.status && { status: query.status }),
+      ...(query.planId && {
+        subscription: { is: { planId: query.planId } },
+      }),
+      ...(query.month && { createdAt: monthRange(query.month) }),
+      ...(search && {
+        OR: [
+          ...(boxId !== null ? [{ id: boxId }] : []),
+          {
+            subscription: {
+              is: {
+                user: {
+                  is: { name: { contains: search, mode: 'insensitive' } },
+                },
+              },
+            },
+          },
+          {
+            subscription: {
+              is: {
+                child: {
+                  is: { name: { contains: search, mode: 'insensitive' } },
+                },
+              },
+            },
+          },
+        ],
+      }),
+    };
+
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.clothingBox.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+        include: {
+          subscription: {
+            select: {
+              id: true,
+              user: { select: { id: true, name: true } },
+              child: { select: { id: true, name: true, birthDate: true } },
+              plan: { select: { id: true, name: true } },
+            },
+          },
+          boxItems: BOX_ITEMS_INCLUDE,
+          exchangedFromBox: {
+            where: { status: SizeExchangeStatus.PENDING },
+            select: { id: true },
           },
         },
-      },
-    });
+      }),
+      this.prisma.clothingBox.count({ where }),
+    ]);
+
+    const data = rows.map(({ exchangedFromBox, ...box }) => ({
+      ...box,
+      hasOpenExchange: exchangedFromBox.length > 0,
+    }));
+
+    return {
+      data,
+      meta: paginationMeta(total, page, limit),
+    };
   }
 }

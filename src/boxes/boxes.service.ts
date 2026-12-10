@@ -10,6 +10,7 @@ import { BoxesQueryDto } from './dto/boxes-query.dto.js';
 import { CreateBoxDto } from './dto/create-box.dto.js';
 import { UpdateBoxItemsDto } from './dto/update-box.dto.js';
 import { PrismaService } from '../prisma/prismaService.js';
+import { BOX_ITEMS_INCLUDE } from './box-items.include.js';
 
 @Injectable()
 export class BoxesService {
@@ -220,11 +221,7 @@ export class BoxesService {
             },
           },
           include: {
-            boxItems: {
-              include: {
-                clothingItem: true,
-              },
-            },
+            boxItems: BOX_ITEMS_INCLUDE,
             subscription: true,
           },
         });
@@ -260,11 +257,7 @@ export class BoxesService {
         this.prisma.clothingBox.findMany({
           where,
           include: {
-            boxItems: {
-              include: {
-                clothingItem: true,
-              },
-            },
+            boxItems: BOX_ITEMS_INCLUDE,
           },
           orderBy: [
             {
@@ -310,11 +303,7 @@ export class BoxesService {
           },
         },
         include: {
-          boxItems: {
-            include: {
-              clothingItem: true,
-            },
-          },
+          boxItems: BOX_ITEMS_INCLUDE,
           subscription: true,
         },
       });
@@ -489,11 +478,7 @@ export class BoxesService {
           id: boxId,
         },
         include: {
-          boxItems: {
-            include: {
-              clothingItem: true,
-            },
-          },
+          boxItems: BOX_ITEMS_INCLUDE,
         },
       });
     });
@@ -551,11 +536,7 @@ export class BoxesService {
         id: boxId,
       },
       include: {
-        boxItems: {
-          include: {
-            clothingItem: true,
-          },
-        },
+        boxItems: BOX_ITEMS_INCLUDE,
       },
     });
   }

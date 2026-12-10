@@ -19,16 +19,9 @@ export class UsersService {
   ) {}
 
   // GET CURRENT USER PROFILE
-  // GET CURRENT USER PROFILE
+  // Not cached: the wallet balance changes from many places
+  // (checkout, top-up, trade-in, refunds) and must never be stale.
 async getMe(userId: number) {
-  const cacheKey = `user-profile-${userId}`;
-
-  const cachedUser =await this.cacheManager.get(cacheKey);
-
-  if (cachedUser) {
-    return cachedUser;
-  }
-
   const user =
     await this.prisma.user.findUnique({
       where: { id: userId },
@@ -48,12 +41,6 @@ async getMe(userId: number) {
   if (!user) {
     throw new NotFoundException('User not found');
   }
-
-  await this.cacheManager.set(
-    cacheKey,
-    user,
-    10_000,
-  );
 
   return user;
 }

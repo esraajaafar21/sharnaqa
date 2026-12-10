@@ -12,7 +12,11 @@ import {
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/guards.roles.js';
 import { RentalsService } from './rentals.service.js';
-import { CreateRentalDto, RentalQueryDto } from './dto/rental.dto.js';
+import {
+  AdminCreateRentalDto,
+  CreateRentalDto,
+  RentalQueryDto,
+} from './dto/rental.dto.js';
 import { CurrentUser } from '../../common/decoraters/user.decorater.js';
 import { enumRoles } from '../../common/enums/enumRoles.js';
 import { Roles } from '../../common/decoraters/Roles.decorater.js';
@@ -22,10 +26,17 @@ import type { AuthenticatedUser } from '../../auth/jwt.strategy.js';
 export class RentalsController {
   constructor(private readonly service: RentalsService) {}
 
-  // parent: ownership is enforced inside the service (userId from the token)
+  // parent: rentals are booked through the cart, this always returns 400
   @Post()
   create(@Body() dto: CreateRentalDto, @CurrentUser() user: AuthenticatedUser) {
     return this.service.create(dto, user);
+  }
+
+  // admin: book a rental for a customer who pays in the store
+  @Post('admin')
+  @Roles(enumRoles.ADMIN)
+  createForCustomer(@Body() dto: AdminCreateRentalDto) {
+    return this.service.createForCustomer(dto);
   }
 
   @Get('mine')
@@ -33,6 +44,7 @@ export class RentalsController {
     return this.service.findMine(user, query);
   }
 
+  // owner or admin: ownership is enforced inside the service
   @Patch(':id/cancel')
   cancel(
     @Param('id', ParseIntPipe) id: number,

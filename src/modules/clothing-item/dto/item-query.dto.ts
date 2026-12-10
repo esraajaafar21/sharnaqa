@@ -1,6 +1,10 @@
-import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
-import { ClothingStatus } from '../../../generated/prisma/enums.js';
+import { IsEnum, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  ClothingCondition,
+  ClothingStatus,
+} from '../../../generated/prisma/enums.js';
 import { PaginationDto } from '../../../common/dto/pagination.dto.js';
+import { CLOTHING_CONDITIONS } from '../../../common/constants/catalog.js';
 
 export class ItemQueryDto extends PaginationDto {
   @IsOptional()
@@ -16,6 +20,11 @@ export class ItemQueryDto extends PaginationDto {
   @IsString()
   @MaxLength(20)
   size?: string;
+
+  // Same values as the catalog condition filter.
+  @IsOptional()
+  @IsIn(CLOTHING_CONDITIONS)
+  condition?: ClothingCondition;
 
   @IsOptional()
   @IsString()

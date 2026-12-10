@@ -317,6 +317,9 @@ model SizeExchange {
 model ClothingItem {
   id              Int            @id @default(autoincrement())
   name            String
+  description     String?
+  brand           String?
+  color           String?
   category        String
   size            String
   condition       String
@@ -417,6 +420,7 @@ model Rental {
   endDate        DateTime     @db.Date
   price          Decimal      @db.Decimal(10, 2)
   status         RentalStatus @default(PENDING)
+  notes          String?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
